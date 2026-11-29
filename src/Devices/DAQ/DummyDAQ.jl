@@ -143,8 +143,8 @@ function retrieveMeasAndRef!(buffer::DummyAsyncBuffer, daq::DummyDAQ)
 
     if framesInBuffer > 0
         samplesToConvert = samples[:, 1:(daq.params.samplesPerPeriod * framesInBuffer)]
-        temp = reshape(samplesToConvert, 2, daq.params.samplesPerPeriod, 1, 1)
-        frames = zeros(Float32, daq.params.samplesPerPeriod, 2, 1, 1)
+        temp = reshape(samplesToConvert, 2, daq.params.samplesPerPeriod, 1, framesInBuffer)
+        frames = zeros(Float32, daq.params.samplesPerPeriod, 2, 1, framesInBuffer)
         frames[:, 1, :, :] = temp[1, :, :, :]
         frames[:, 2, :, :] = temp[2, :, :, :]
 

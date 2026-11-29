@@ -29,7 +29,9 @@
       # All complete frames in the buffer are retrieved at once
       push!(buffer, take!(channel))
       push!(buffer, take!(channel))
-      @test_broken size(MPIMeasurements.retrieveMeasAndRef!(buffer, daq)[1]) == (8, 1, 1, 2)
+      uMeas, uRef = MPIMeasurements.retrieveMeasAndRef!(buffer, daq)
+      @test size(uMeas) == size(uRef) == (8, 1, 1, 2)
+      @test vec(uRef[:, 1, 1, 2]) ≈ 2 .* signal
     end
 
     # The frame average buffer holds one Rx channel and one period per frame
