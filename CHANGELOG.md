@@ -86,7 +86,7 @@ TxDAQController and DAQ:
 Other:
 - removed `isBackground` for `AcquisitionSettings` and `Sequence`; it never worked
 - `dfStrength` and `dfPhase` now return the values of all periods and throw a `SequenceConfigurationError` if the drive-field components have different numbers of periods, before multiple periods were ignored
-- `fillMDFMeasurement`/`saveasMDF` with background data and `temperatures` now require the new keyword `bgTemperatures`; previously this caused an error
+- removed the `bgdata` keyword of `saveasMDF(store, scanner, sequence, data, mdf)` and the methods `fillMDFMeasurement(mdf, sequence, data, bgdata)` with their keywords `bgDriveField` and `bgTransmit`; to store background frames, pass all frames in `data` (and in `temperatures`, `drivefield`, `applied`) and mark the background frames with `isBackgroundFrame`, as in `saveasMDF(store, scanner, sequence, data, isBackgroundFrame, mdf)`
 - type names in configurations (`type`, `deviceType`) are matched against the type name without module prefix; a module-qualified name such as `"MyPackage.MyDevice"` is no longer found
 
 ### New features

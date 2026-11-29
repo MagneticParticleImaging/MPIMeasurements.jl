@@ -59,32 +59,6 @@ const DateTime = MPIMeasurements.Dates.DateTime
     MPIMeasurements.fillMDFMeasurement(mdf, data, zeros(Bool, 3))
     @test MF.measObservedDriveField(mdf) == applied
     @test MF.measTemperatures(mdf) == temps
-
-    # Without background data all frames are foreground frames
-    mdf = MF.MDFv2InMemory()
-    MPIMeasurements.fillMDFMeasurement(mdf, seq, data, nothing)
-    @test MF.measIsBackgroundFrame(mdf) == [false, false, false]
-    @test MF.measData(mdf) == data
-
-    # Background frames are prepended to the data
-    bg = fill(-1.0f0, 625, 1, 2, 2)
-    bgField = fill(ComplexF64(0, 1), 1, 1, 2, 2)
-    mdf = MF.MDFv2InMemory()
-    bgTemps = fill(-1.0f0, 2, 2)
-    MPIMeasurements.fillMDFMeasurement(mdf, seq, data, bg; temperatures = temps, bgTemperatures = bgTemps,
-      drivefield = applied, bgDriveField = bgField, applied = applied, bgTransmit = bgField)
-    @test MF.measIsBackgroundFrame(mdf) == [true, true, false, false, false]
-    @test size(MF.measData(mdf)) == (625, 1, 2, 5)
-    @test all(MF.measData(mdf)[:, :, :, 1:2] .== -1)
-    @test MF.measData(mdf)[:, :, :, 3:5] == data
-    @test MF.measObservedDriveField(mdf)[:, :, :, 1:2] == bgField
-    @test MF.measObservedDriveField(mdf)[:, :, :, 3:5] == applied
-    @test size(MF.measAppliedDriveField(mdf), 4) == 5
-    @test MF.measTemperatures(mdf) == hcat(bgTemps, temps)
-    # Temperatures that do not cover the background frames are rejected
-    @test_throws ArgumentError MPIMeasurements.fillMDFMeasurement(MF.MDFv2InMemory(), seq, data, bg; temperatures = temps)
-    @test_throws "must be given together" MPIMeasurements.fillMDFMeasurement(MF.MDFv2InMemory(), seq, data, bg; temperatures = temps)
-    @test_throws "must be given together" MPIMeasurements.fillMDFMeasurement(MF.MDFv2InMemory(), seq, data, bg; bgTemperatures = bgTemps)
   end
 
   @testset "fillMDFCalibration" begin
@@ -164,13 +138,13 @@ const DateTime = MPIMeasurements.Dates.DateTime
       @test MF.scannerName(mdf) == "TestSimpleSimulatedScanner"
       @test MF.acqNumFrames(mdf) == 3
 
-      # Background data is stored in front of the foreground frames
+      # Without a background mask all frames are foreground frames
       mdf = newMDF()
-      filename = MF.saveasMDF(store, simulatedScanner, seq, data, mdf; bgdata = zeros(Float32, 625, 1, 2, 1))
+      filename = MF.saveasMDF(store, simulatedScanner, seq, data, mdf)
       @test isfile(filename)
       @test MF.experimentNumber(mdf) == 2
-      @test MF.acqNumFrames(mdf) == 4
-      @test MF.measIsBackgroundFrame(mdf) == [true, false, false, false]
+      @test MF.acqNumFrames(mdf) == 3
+      @test MF.measIsBackgroundFrame(mdf) == [false, false, false]
 
       # System matrices go to the calibration folder
       grid = MF.RegularGridPositions([3, 1, 1], [3.0, 1.0, 1.0] .* u"mm", [0.0, 0.0, 0.0] .* u"mm")
@@ -187,7 +161,7 @@ const DateTime = MPIMeasurements.Dates.DateTime
       @test MF.studyName(mdf) == "n.a."
       @test MF.studyTime(mdf) isa DateTime
       mdf = MF.MDFv2InMemory()
-      @test isfile(MF.saveasMDF(store, simulatedScanner, seq, data, mdf; bgdata = zeros(Float32, 625, 1, 2, 1)))
+      @test isfile(MF.saveasMDF(store, simulatedScanner, seq, data, mdf))
       @test MF.studyTime(mdf) isa DateTime
       mdf = MF.MDFv2InMemory()
       @test isfile(MF.saveasMDF(store, simulatedScanner, seq, data, grid, zeros(Bool, 3), mdf))
