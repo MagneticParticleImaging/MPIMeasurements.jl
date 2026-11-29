@@ -151,6 +151,7 @@
     @test MPIMeasurements.createFieldChannel("t", transDict("2.0mm/s")).speed ≈ 0.002u"m/s"
     @test MPIMeasurements.createFieldChannel("t", transDict(["2.0mm/s"])).speed ≈ [0.002u"m/s"]
     @test MPIMeasurements.createFieldChannel("t", transDict("2mm/s")).speed ≈ 0.002u"m/s"
+    @test_throws "a vector with one entry per step (1), but it has 2 entries" MPIMeasurements.createFieldChannel("t", transDict(["2.0mm/s", "1.0mm/s"]))
 
     # Stepwise channels are ordered by their step priority
     @test isless(trans, rot)
