@@ -83,6 +83,8 @@ TxDAQController and DAQ:
 - `setTxParams(::RedPitayaDAQ, offsets, amplitudes, phases, awg=nothing)` takes the channel offsets as first argument after the DAQ; the offsets are set together with amplitudes and phases in `prepareTx` instead of in `setupTx`
 - removed the `DummyDAQ`; use the `SimpleSimulatedDAQ` (see `config/SimpleSimulatedScanner`) for a DAQ without hardware
 - `setTxParamsAmplitudes`, `setTxParamsPhases` and `setTxParamsFrequencies` of the `RedPitayaDAQ` take a `ScpiBatch` as second argument and only add commands to it; they no longer send on their own and do not check voltage limits
+- custom DAQ types must implement `getTiming(daq)`, `currentSample(daq)` (samples since `startTx`) and `rampDown(daq)` (ramp down early and return the reached sample), which the field and force protocols use instead of Red Pitaya commands; the interface declares `retrieveMeasAndRef!(frames, daq)` as called by the measurement buffers, and the `AsyncBuffer` of a DAQ must implement `sinks!`
+- the `MPSMeasurementProtocol` requires a `RedPitayaDAQ`; `init` throws an error on scanners without one
 
 Other:
 - removed `isBackground` for `AcquisitionSettings` and `Sequence`; it never worked
@@ -94,6 +96,9 @@ Other:
 ### New features
 - frequencies in a `calibration`/`transferFunction` table in the Scanner.toml can be given with a unit (e.g. `"25 kHz"`); numbers without unit are in Hz, angular frequencies such as `"1 rad/s"` or `"60 rpm"` are not possible
 - added verification of valid decimations to `RedPitayaDAQ`
+- the `SimpleSimulatedDAQ` runs the measurement protocols: it produces frames at once or with the delay `frameDelay` per frame, and its time runs `speedUp` times faster than the wall-clock time
+- `waitForMeasurement(daq)` and `inMeasurement(daq)` tell whether the running sequence has reached its measurement part, for every DAQ
+- the setup and reference drive time of the `SimulatedRobot` is set by the parameter `waitTime` (default 0.5 s)
 
 ### Fixes
 - `RedPitayaDAQ` no longer fails with a `BoundsError` when ramping channels are configured but no Red Pitaya has a sequence LUT
@@ -126,7 +131,8 @@ Other:
 - `ScannerCoords` and `RobotCoords` can be created from any vector of lengths; `RobotBasedSystemMatrixProtocol` failed in `init` because the positions of MPIFiles grids are static vectors
 - `RobotBasedSystemMatrixProtocol` with `bgMeas > 0` no longer replaces its configured `positions` by the positions including the background positions in `init`; initializing the protocol again added further background positions and treated the previous ones as foreground positions
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
-- `SimpleSimulatedDAQ`: `setup` and `readData` no longer fail; the simulated voltages use the channel calibration at the drive-field frequency; `simulateLangevinInduced` no longer throws a `BoundsError` for zero phase
+- `SimpleSimulatedDAQ`: `setup` and `readData` no longer fail; the simulated voltages use the channel calibration at the drive-field frequency; `simulateLangevinInduced` no longer throws a `BoundsError` for zero phase and returns finite values at zero field; repeated `setup` no longer adds the receive channels again
+- `RobotBasedMagneticFieldStaticProtocol` warns that a field was measured too late only if it was measured after the start of the ramp-down, like the `RobotBasedTDesignFieldProtocol`; it warned for every field measured in time
 - fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`; `SimulatedTemperatureSensor` implements the `TemperatureSensor` interface and is marked as present by `init`; `SimulatedDisplay` stores the backlight state, prints its content with `showChanges` and can be loaded from a scanner configuration; `SimulatedDCSource` implements `enable`, `disable` and `output` and can be loaded from a scanner configuration; `SimulatedMotor` and `SimulatedStepperMotor` implement the `Motor` interface, and `SimulatedStepperMotor` is a `StepperMotor`; `DummySurveillanceUnit` implements `enableHeating` and `disableHeating`
 
 ## 0.6.2
