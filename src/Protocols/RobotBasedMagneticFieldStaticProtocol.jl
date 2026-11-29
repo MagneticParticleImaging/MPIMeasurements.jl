@@ -152,18 +152,12 @@ end
 function performMeasurement(protocol::RobotBasedMagneticFieldStaticProtocol)
   daq = getDAQ(protocol.scanner)
   gaussmeter = getGaussMeter(scanner(protocol))
-  timing = getTiming(daq)
   startTx(daq)
-  current = 0
-  # Wait for measurement proper frame to start
-  while current < timing.start
-    current = currentWP(daq.rpc)
-    sleep(0.01)
-  end
-  
+  waitForMeasurement(daq)
+
   field_ = getXYZValues(gaussmeter)
-  
-  if currentWP(daq.rpc) < timing.finish
+
+  if !inMeasurement(daq)
     @warn "Magnetic field was measured too late"
   end
   

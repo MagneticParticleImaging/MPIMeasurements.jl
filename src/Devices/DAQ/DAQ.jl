@@ -228,6 +228,57 @@ end
 @mustimplement prepareTx(daq::AbstractDAQ, sequence::Sequence; allowControlLoop = true) # Tx can be set outside of producer
 # Producer prepares a proper sequence if allowed too, then starts it and writes the resulting chunks to the channel
 
+"""
+    getTiming(daq::AbstractDAQ)
+
+Return the timing of the prepared sequence as the named tuple `(start, down, finish)` of sample
+positions counted from `startTx`: the fields ramp up from `0` to `start`, the measurement runs
+from `start` to `down` and the fields ramp down from `down` to `finish`.
+"""
+function getTiming end
+@mustimplement getTiming(daq::AbstractDAQ)
+
+"""
+    currentSample(daq::AbstractDAQ)
+
+Return the number of samples since `startTx`.
+"""
+function currentSample end
+@mustimplement currentSample(daq::AbstractDAQ)
+
+"""
+    rampDown(daq::AbstractDAQ)
+
+Ramp down the fields of the running sequence before its regular end, wait until the ramp-down
+is done and return the reached sample position.
+"""
+function rampDown end
+@mustimplement rampDown(daq::AbstractDAQ)
+
+"""
+    waitForMeasurement(daq::AbstractDAQ)
+
+Wait until the running sequence has reached its measurement part, i.e. `currentSample(daq)` has
+reached the `start` of [`getTiming`](@ref).
+"""
+function waitForMeasurement(daq::AbstractDAQ)
+  start = getTiming(daq).start
+  while currentSample(daq) < start
+    sleep(0.01)
+  end
+end
+
+"""
+    inMeasurement(daq::AbstractDAQ)
+
+Return whether the running sequence is in its measurement part, between the `start` and the
+`down` of [`getTiming`](@ref).
+"""
+function inMeasurement(daq::AbstractDAQ)
+  timing = getTiming(daq)
+  return timing.start <= currentSample(daq) < timing.down
+end
+
 @mustimplement numTxChannelsTotal(daq::AbstractDAQ)
 @mustimplement numRxChannelsTotal(daq::AbstractDAQ)
 @mustimplement numTxChannelsActive(daq::AbstractDAQ)

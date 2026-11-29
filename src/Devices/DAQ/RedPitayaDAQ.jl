@@ -539,6 +539,19 @@ function getTiming(daq::RedPitayaDAQ)
   return sampleTiming
 end
 
+currentSample(daq::RedPitayaDAQ) = currentWP(daq.rpc)
+
+function rampDown(daq::RedPitayaDAQ)
+  execute!(daq.rpc) do batch
+    for idx in daq.rampingChannel
+      @add_batch batch enableRampDown!(daq.rpc, idx, true)
+    end
+  end
+  while !rampDownDone(daq.rpc)
+  end
+  return currentWP(daq.rpc)
+end
+
 
 function prepareProtocolSequences(base::Sequence, daq::RedPitayaDAQ; numPeriodsPerOffset::Int64 = 1)
   cpy = deepcopy(base)

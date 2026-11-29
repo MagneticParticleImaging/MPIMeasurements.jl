@@ -75,7 +75,8 @@ Base.@kwdef mutable struct MPSMeasurementProtocol <: Protocol
 end
 
 function requiredDevices(protocol::MPSMeasurementProtocol)
-  result = [AbstractDAQ]
+  # The offsets are set with the sequence LUTs of the Red Pitayas
+  result = [RedPitayaDAQ]
   if protocol.params.controlTx
     push!(result, TxDAQController)
   end

@@ -127,22 +127,11 @@ function performExperiment(protocol::MPIForceProtocol)
 
 
   # Handle events
-  current = 0
   finish = timing.finish
-  while current < timing.finish
-    current = currentWP(daq.rpc)
+  while currentSample(daq) < timing.finish
     handleEvents(protocol)
     if protocol.cancelled || protocol.stopped
-      # TODO move to function of daq
-      execute!(daq.rpc) do batch
-        for idx in daq.rampingChannel
-          @add_batch batch enableRampDown!(daq.rpc, idx, true)
-        end
-      end
-      while !rampDownDone(daq.rpc)
-        handleEvents(protocol)
-      end
-      finish = current
+      finish = rampDown(daq)
       break
     end
   end
