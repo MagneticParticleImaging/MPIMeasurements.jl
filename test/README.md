@@ -19,7 +19,8 @@ Each test item runs in a module of its own; code shared between test items lives
 | `DeviceTests`      | module      | `Devices/DeviceTests.jl`       | `deviceTest` methods per device type; needs `TestConfig` before it in `setup` |
 | `FlexibleDAQs`     | module      | `Scanner/ExtensibleScannerTest.jl` | a DAQ defined outside of MPIMeasurements          |
 | `SequenceFixtures` | snippet     | `Sequences/SequenceFixtures.jl` | paths to the sequence files in `Sequences/TOML/`     |
-| `SimulatedScanner` | snippet     | `Storage/SimulatedScanner.jl`  | `simulatedScanner`; needs `TestConfig` before it in `setup` |
+| `SimulatedScanner` | snippet     | `Storage/SimulatedScanner.jl`  | `simulatedScanner`, `setDAQParams!` and `prepareRobot`; needs `TestConfig` before it in `setup` |
+| `ProtocolEvents`   | snippet     | `Protocols/ProtocolEvents.jl`  | waiting for, answering and cancelling an executing protocol |
 
 Device types are looked up by name, so types are defined in test modules, which are
 evaluated once per process, and not in snippets, which are evaluated for every test item.
@@ -38,6 +39,10 @@ Pkg.test("MPIMeasurements")
 
 This runs all test items except the hardware tests. A full run takes a few minutes, most of
 it for compilation.
+
+The protocol tests execute protocols on the threads configured in the scanner, by default
+threads 2 to 4, so Julia needs at least four threads, e.g. with the environment variable
+`JULIA_NUM_THREADS=4`; `Pkg.test` passes the number of threads on to the tests.
 
 ### Single test items or tags
 
@@ -103,7 +108,7 @@ The numbers differ slightly from those reported by Codecov in CI.
 | `Devices/`   | Device tests with simulated devices                            |
 | `Sequences/` | Sequence loading, accessors, channels; fixtures in `Sequences/TOML/` |
 | `Storage/`   | Measurement buffers and MDF assembly                           |
-| `Protocols/` | Protocol logic that runs on simulated scanners                 |
+| `Protocols/` | Protocols executed on simulated scanners                       |
 | `Utils/`     | Configuration parsing, coordinates, channels, memory-mapped files |
 
 Known bugs in the package are marked with `@test_broken` and a comment describing the

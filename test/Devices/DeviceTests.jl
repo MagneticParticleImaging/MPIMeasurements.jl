@@ -145,9 +145,9 @@
       @test numTxChannelsActive(daq) == 1
 
       startTx(daq)
-      @test daq.txRunning
+      @test !isnothing(daq.txStart)
       stopTx(daq)
-      @test !daq.txRunning
+      @test isnothing(daq.txStart)
 
       sequence = sequenceFromTOML(joinpath(testConfigDir, "TestSimpleSimulatedScanner", "Sequences", "SimpleSimulatedSequence.toml"))
       MPIMeasurements.setupRx(daq, sequence)

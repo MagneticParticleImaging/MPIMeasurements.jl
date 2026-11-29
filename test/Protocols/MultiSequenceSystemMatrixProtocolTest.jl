@@ -1,7 +1,9 @@
-@testitem "MultiSequenceSystemMatrixProtocol restore" setup = [TestConfig] begin
+@testitem "MultiSequenceSystemMatrixProtocol" setup = [TestConfig, ProtocolEvents] begin
   using Unitful
+  using Dates
+  const MF = MPIMeasurements.MPIFiles
 
-  @testset "MultiSequenceSystemMatrixProtocol restore" begin
+  @testset "MultiSequenceSystemMatrixProtocol" begin
     scanner_ = MPIScanner("TestSimpleSimulatedScanner")
 
     function simulatedSequence(amplitude)
@@ -153,6 +155,85 @@
       protocol = RobotBasedSystemMatrixProtocol(name = "RobotNoPositionsTest", description = "", scanner = scanner_, params = params)
       @test_throws MPIMeasurements.IllegalStateException init(protocol)
       @test_throws "Protocol requires positions" init(protocol)
+    end
+    @testset "Measurement" begin
+      # The temperature of the simulated sensor has a unit, `coolDownTo` has none
+      sensor = getTemperatureSensor(scanner_)
+      @test_broken MPIMeasurements.getTemperature(sensor, 1) < MultiSequenceSystemMatrixProtocolParams().coolDownTo
+      # Without temperature sensor, the protocol does not wait for the coils to cool down
+      delete!(scanner_.devices, deviceID(sensor))
+
+      protocolName = "MultiSequenceMeasurementTest"
+      function measurementProtocol()
+        params = MultiSequenceSystemMatrixProtocolParams(sequences = [configuredSequence], positions = positions, bgSequence = bgSequence, numBGMeas = 1)
+        protocol = MultiSequenceSystemMatrixProtocol(name = protocolName, description = "", scanner = scanner_, params = params)
+        init(protocol)
+        return protocol
+      end
+
+      # Measures the first background and cancels before the foreground measurement
+      function testCancelMeasurement()
+        protocol = measurementProtocol()
+        withExecution(scanner_, protocol) do user
+          @test answerChoice(user, "Continue").message == "Press continue when background measurement can be taken"
+          @test answerChoice(user, "Cancel").message == "Press continue when foreground measurement can be taken"
+          @test nextEvent(user) == OperationSuccessfulEvent(CancelEvent())
+          @test executionEnded(protocol)
+        end
+        return nothing
+      end
+
+      # Resumes the measurement, pauses it and stores the result
+      function testResumeMeasurement()
+        protocol = measurementProtocol()
+        withExecution(scanner_, protocol) do user
+          question = nextEvent(user)
+          @test question isa DecisionEvent
+          put!(user, AnswerEvent(true, question))
+          question = nextEvent(user)
+          @test question.message == "Press continue when foreground measurement can be taken"
+          put!(user, PauseEvent())
+          put!(user, ChoiceAnswerEvent(2, question))
+          @test nextEvent(user) == OperationSuccessfulEvent(PauseEvent())
+          @test request(user, ProgressQueryEvent()).done == 3
+          @test request(user, ResumeEvent()) == OperationSuccessfulEvent(ResumeEvent())
+          @test answerChoice(user, "Continue").message == "Press continue when background measurement can be taken"
+          @test nextEvent(user) isa FinishedNotificationEvent
+          @test request(user, PauseEvent()) == OperationUnsuccessfulEvent(PauseEvent())
+
+          signals = protocol.systemMeasState.signals
+          isBackgroundFrame = [true, true, true, false, false, false, true, true, true]
+          @test protocol.systemMeasState.measIsBGFrame == isBackgroundFrame
+          @test all(isfinite, signals)
+          @test all(frame -> !all(iszero, view(signals, :, :, :, frame)), axes(signals, 4))
+          @test MF.measData(request(user, DataQueryEvent("CURR")).data) == signals[:, :, :, 9:9]
+
+          mdf = MF.defaultMDFv2InMemory()
+          MF.studyName(mdf, "ProtocolTest")
+          MF.studyTime(mdf, now())
+          reply = request(user, DatasetStoreStorageRequestEvent(MF.MDFDatasetStore(mktempdir()), mdf))
+          @test reply isa StorageSuccessEvent
+          file = MF.MDFFile(reply.filename)
+          @test MF.measIsBackgroundFrame(file) == isBackgroundFrame
+          @test MF.measData(file)[:, :, :, 4] == signals[:, :, :, 4]
+          close(file)
+
+          put!(user, FinishedAckEvent())
+          @test executionEnded(protocol)
+          @test !istaskfailed(protocol.executeTask)
+        end
+        return nothing
+      end
+
+      protocolDir = joinpath(MPIMeasurements.dir(scanner_), protocolName)
+      rm(protocolDir, recursive = true, force = true)
+      try
+        @testset "Cancel" testCancelMeasurement()
+        @testset "Resume" testResumeMeasurement()
+      finally
+        GC.gc()
+        rm(protocolDir, recursive = true, force = true)
+      end
     end
     close(scanner_)
   end

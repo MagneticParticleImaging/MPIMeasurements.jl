@@ -24,5 +24,8 @@
     # One column per offset channel
     protocol.offsetfields = [0.0 5.0; 1.0 6.0; 2.0 7.0]
     @test MPIMeasurements.offsetsPerPatch(protocol) == [0.0 5.0; 1.0 6.0; 2.0 7.0]
+
+    # The offsets are set with the sequence LUTs of the Red Pitayas
+    @test_throws r"MPSMeasurementProtocol is missing the following required devices: (MPIMeasurements\.)?RedPitayaDAQ" init(protocol)
   end
 end
