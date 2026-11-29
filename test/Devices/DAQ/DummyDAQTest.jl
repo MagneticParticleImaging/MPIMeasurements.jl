@@ -37,6 +37,6 @@
     # The frame average buffer holds one Rx channel and one period per frame
     @test MPIMeasurements.frameAverageBufferSize(daq, 2) == (8, 1, 1, 2)
     # setTxParams stores amplitude and frequency
-    @test_broken (setTxParams(daq, 3.0, 2.0); daq.params.amplitude == 3.0)
+    @test (setTxParams(daq, 3.0, 2.0); daq.params.amplitude == 3.0)
   end
 end

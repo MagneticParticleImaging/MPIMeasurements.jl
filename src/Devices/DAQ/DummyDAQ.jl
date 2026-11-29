@@ -57,12 +57,10 @@ function setTxParams(daq::DummyDAQ, sequence::Sequence)
   component = components(channels[1])
   daq.params.amplitude = amplitude(component)
   daq.params.frequency = divider(component)
-  daq.state = 1
   setTxParams(daq)
 end
 function setTxParams(daq::DummyDAQ)
-  doSomething(daq.params.amplitude)
-  doSomething(daq.params.amplitude)
+  # NOP
 end
 # Or maybe an additional helper function, could also be used in f(daq, seq) then
 function setTxParams(daq::DummyDAQ, amplitude, frequency)
