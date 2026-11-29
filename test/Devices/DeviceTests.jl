@@ -228,7 +228,7 @@
       @test !isempty(getTemperatures(su))
       @test MPIMeasurements.hasResetDAQ(su) isa Bool
       # A surveillance unit implements enableHeating and disableHeating
-      @test_broken (MPIMeasurements.enableHeating(su); MPIMeasurements.disableHeating(su); true)
+      @test (MPIMeasurements.enableHeating(su); MPIMeasurements.disableHeating(su); true)
     end
   end
 

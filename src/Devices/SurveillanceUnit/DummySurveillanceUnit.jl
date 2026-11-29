@@ -33,6 +33,8 @@ function disableACPower(su::DummySurveillanceUnit)
   su.acPowerEnabled = false
 end
 
+enableHeating(su::DummySurveillanceUnit) = @debug "Enable heating"
+disableHeating(su::DummySurveillanceUnit) = @debug "Disable heating"
 
 resetDAQ(su::DummySurveillanceUnit) = nothing
 hasResetDAQ(su::DummySurveillanceUnit) = false
