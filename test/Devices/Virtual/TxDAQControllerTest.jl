@@ -123,3 +123,19 @@ end
   @test MPIMeasurements.fieldAccuracyReached(cont, txCont(50.0u"µT", 40.0u"µT"), Γdc, Ω)
   @test !MPIMeasurements.fieldAccuracyReached(cont, txCont(50.0u"µT", 25.0u"µT"), Γdc, Ω)
 end
+
+@testset "AW control spectrum length" begin
+  maxIndex = MPIMeasurements.controlMaxIndex
+  @test maxIndex(falses(1, 1, 1000)) == 1000
+  rfftIndices = falses(1, 2, 200001)
+  rfftIndices[1, 2, 100000] = true
+  @test maxIndex(rfftIndices) == 110001
+  rfftIndices = falses(1, 2, 200001)
+  rfftIndices[1, 1, 10] = true
+  @test maxIndex(rfftIndices) == 65537
+  # Truncation would reach the end of a spectrum of even length
+  rfftIndices = falses(1, 2, 200000)
+  rfftIndices[1, 1, 190000] = true
+  @test maxIndex(rfftIndices) == 200000
+  @test_throws "has no controlled frequency" maxIndex(falses(1, 2, 200001))
+end

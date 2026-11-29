@@ -190,12 +190,7 @@ function ControlSequence(txCont::TxDAQController, target::Sequence)
     end
 
     rfftIndices = createRFFTindices(controlledChannelsDict, target, daq)
-    if size(rfftIndices,3)>100000
-      maxIndex = min(round(Int,max(findlast(.|(eachslice(rfftIndices, dims=(1,2))...))*1.1,65537)),size(rfftIndices,3))
-      if iseven(maxIndex); maxIndex+=1 end
-    else
-      maxIndex = size(rfftIndices,3)
-    end
+    maxIndex = controlMaxIndex(rfftIndices)
     
     N = rxNumSamplingPoints(currSeq)
     frequencies = ustrip.(u"Hz",rfftfreq(N, rxSamplingRate(currSeq)))
@@ -1008,6 +1003,23 @@ function checkVoltLimits(newTx::Matrix{<:Complex}, cont::CrossCouplingControlSeq
     @warn "New control sequence exceeds voltage limits of tx channel"
   end
   return valid
+end
+
+"""
+    controlMaxIndex(rfftIndices)
+
+Return the number of rfft coefficients used by the AW controller. Spectra with more than 100000
+coefficients are truncated above the highest controlled frequency (with a margin of 10 %, at
+least 65537 coefficients); a truncated length is always odd and never exceeds the spectrum.
+"""
+function controlMaxIndex(rfftIndices::AbstractArray{Bool, 3})
+  if size(rfftIndices, 3) <= 100000
+    return size(rfftIndices, 3)
+  end
+  lastIndex = findlast(.|(eachslice(rfftIndices, dims=(1,2))...))
+  isnothing(lastIndex) && error("The arbitrary waveform control sequence has no controlled frequency.")
+  maxIndex = min(round(Int, max(lastIndex*1.1, 65537)), size(rfftIndices, 3))
+  return maxIndex < size(rfftIndices, 3) && iseven(maxIndex) ? maxIndex + 1 : maxIndex
 end
 
 """
