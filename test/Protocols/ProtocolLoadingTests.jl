@@ -47,6 +47,15 @@ end
   @test_throws "The protocol type `NoSuchProtocol` is unknown" Protocol(protocolDict, scanner_)
 end
 
+@testset "Protocol does not modify its configuration dict" begin
+  scanner_ = MPIScanner("TestSimpleSimulatedScanner")
+  protocolDict = MPIMeasurements.TOML.parsefile(joinpath(testConfigDir, "TestSimpleSimulatedScanner", "Protocols", "SimulatedDAQMeasurement.toml"))
+  protocolDict["name"] = "SimulatedDAQMeasurement"
+  original = deepcopy(protocolDict)
+  Protocol(protocolDict, scanner_)
+  @test protocolDict == original
+end
+
 @testset "ConsoleProtocolHandler from scanner and protocol names" begin
   # The dataset store of the scanner is created relative to the working directory
   cph = cd(mktempdir()) do

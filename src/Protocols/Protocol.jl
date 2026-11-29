@@ -41,6 +41,8 @@ biChannel(protocol::Protocol) = protocol.biChannel
 
 "General constructor for all concrete subtypes of Protocol."
 function Protocol(protocolDict::Dict{String, Any}, scanner::MPIScanner)
+  # The keys are removed while they are read, also by the parameter constructors
+  protocolDict = deepcopy(protocolDict)
   if haskey(protocolDict, "name")
     name = pop!(protocolDict, "name")
   else 
