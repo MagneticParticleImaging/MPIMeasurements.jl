@@ -93,6 +93,7 @@ Other:
 - added verification of valid decimations to `RedPitayaDAQ`
 
 ### Fixes
+- `RedPitayaDAQ` with `allowRampTimeOptimization`: the shortened sequence steps always fill a frame exactly, so measured frames stay aligned with the sequence; the step size is reduced by a suitable integer factor instead of a fixed factor of 10, Red Pitayas without LUT no longer cause an error, and a frame length in samples that is not divisible by the number of sequence steps raises an error instead of silently shortening the steps
 - `RedPitayaDAQ` checks before sending any Tx value that |offset| + sum of |amplitudes| + max |AWG| of every channel is finite and below the channel's `limitPeak`; negative offsets and arbitrary waveforms were not checked before, and offset and amplitudes were only checked separately
 - `TxDAQController` works with DataStructures 0.19 (creating the device and resetting the cached control results failed)
 - `TxDAQController`: control works without amplifiers, and if turning on an amplifier fails, the amplifiers and the AC power are switched off and temperature control is re-enabled

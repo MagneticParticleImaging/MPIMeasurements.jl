@@ -18,7 +18,7 @@ Base.@kwdef mutable struct RedPitayaDAQParams <: DAQParams
   resetWaittime::typeof(1.0u"s") = 45u"s"
   rampingMode::RampingMode = HOLD
   rampingFraction::Float32 = 1.0
-  "Allow the RP sequence steps to be shortened to avoid wasted time with short ramp times and long steps"
+  "Allow the RP sequence steps to be shortened to avoid wasted time with short ramp times and long steps. Each step is divided into an integer number of equally long steps, chosen such that a ramp wastes at most 0.1 s if possible."
   allowRampTimeOptimization::Bool = false
   "Flag for using the counter trigger"
   useCounterTrigger::Bool = false
@@ -308,6 +308,71 @@ function setAcyclicParams(daq, seqChannels::Vector{AcyclicElectricalTxChannel})
   setSequenceParams(daq, luts, enableLuts)
 end
 
+# The Red Pitaya server updates the sequence values in software and cannot keep up with more than
+# this many sequence steps per second.
+const maxSequenceStepRate = 10e3
+
+"""
+    sequenceSamplesPerStep(samplesPerFrame, stepsPerRepetition)
+
+Return the number of samples per sequence step such that `stepsPerRepetition` steps fill a frame
+of `samplesPerFrame` samples exactly. Throw a `SequenceConfigurationError` if the frame cannot be
+divided into steps of equal integer length.
+"""
+function sequenceSamplesPerStep(samplesPerFrame, stepsPerRepetition)
+  samplesPerStep, remainder = divrem(samplesPerFrame, stepsPerRepetition)
+  if remainder != 0
+    throw(SequenceConfigurationError("A frame of $samplesPerFrame samples cannot be divided into " *
+      "$stepsPerRepetition sequence steps of equal length (remainder $remainder samples)."))
+  end
+  return samplesPerStep
+end
+
+"""
+    rampWaste(rampTime, timePerStep)
+
+Return the time in seconds by which the whole sequence steps used for a ramp of `rampTime` seconds
+exceed the ramp time.
+"""
+rampWaste(rampTime, timePerStep) = ceil(rampTime/timePerStep)*timePerStep - rampTime
+
+"""
+    rampOptimizationFactor(samplesPerStep, samplingRate, rampTime; maxStepRate = maxSequenceStepRate)
+
+Return the factor by which sequence steps of `samplesPerStep` samples are subdivided to reduce the
+time wasted per ramp of `rampTime` seconds (see [`rampWaste`](@ref)).
+
+Only divisors `f > 1` of `samplesPerStep` are admissible, so that the subdivided steps still fill a
+frame exactly, and only those for which the step rate `f*samplingRate/samplesPerStep` does not
+exceed `maxStepRate`. The result is the smallest admissible divisor whose waste is at most
+0.1 s; if there is none, it is the admissible divisor with the smallest waste. The
+result is `1` if no admissible divisor wastes less time than the steps without subdivision.
+"""
+function rampOptimizationFactor(samplesPerStep, samplingRate, rampTime; maxStepRate = maxSequenceStepRate)
+  timePerStep = samplesPerStep/samplingRate
+  bestFactor = 1
+  bestWaste = rampWaste(rampTime, timePerStep)
+  maxFactor = min(samplesPerStep, floor(Int, maxStepRate*timePerStep))
+  for f in 2:maxFactor
+    samplesPerStep % f == 0 || continue
+    waste = rampWaste(rampTime, timePerStep/f)
+    if waste <= 0.1
+      return f
+    elseif waste < bestWaste
+      bestFactor, bestWaste = f, waste
+    end
+  end
+  return bestFactor
+end
+
+"""
+    repeatSteps(lut, f)
+
+Repeat every step (column) of `lut` `f` times; `nothing` stays `nothing`.
+"""
+repeatSteps(lut, f) = repeat(lut, inner = (1, f))
+repeatSteps(::Nothing, f) = nothing
+
 function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{<:Union{Nothing, Array{Float64}}}, enableLuts::Vector{<:Union{Nothing, Array{Bool}}}, stepsPerRepetition::Int = div(periodsPerFrame(daq.rpc), daq.acqPeriodsPerPatch))
   if length(luts) != length(daq.rpc)
     throw(DimensionMismatch("$(length(luts)) LUTs do not match $(length(daq.rpc)) RedPitayas"))
@@ -325,13 +390,7 @@ function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{<:Union{Nothing, Arra
     @debug "There are no LUTs to set."
   end
 
-  @debug "Set sequence params" samplesPerStep=div(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition)
-  result = execute!(daq.rpc) do batch
-    @add_batch batch samplesPerStep!(daq.rpc, div(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition))
-    @add_batch batch clearSequence!(daq.rpc)
-    @add_batch batch samplesPerStep(daq.rpc)
-  end
-  daq.samplesPerStep = result[3][1]
+  samplesPerStep = sequenceSamplesPerStep(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition)
 
   rampingSteps = 0
   fractionSteps = 0
@@ -343,14 +402,35 @@ function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{<:Union{Nothing, Arra
     end
     rampTime = maximum([maximum(filter(!isnothing, x)) for x in result])
     samplingRate = 125e6/decimation(daq)
-    timePerStep = daq.samplesPerStep/samplingRate
+    timePerStep = samplesPerStep/samplingRate
+    waste = rampWaste(rampTime, timePerStep)
+    if daq.params.allowRampTimeOptimization && waste > 0.1
+      f = rampOptimizationFactor(samplesPerStep, samplingRate, rampTime)
+      if f == 1
+        @warn "The configured sequence steps waste $(waste)s per ramp up/down. The step size is not decreased, since no integer divisor of the $samplesPerStep samples per step reduces this waste at a step rate of at most $(maxSequenceStepRate) steps per second." maxlog=10
+      else
+        @warn "The configured sequence steps would waste $(waste)s per ramp up/down, decreasing the step size by a factor of $f to waste $(rampWaste(rampTime, timePerStep/f))s!" maxlog=10
+        luts = repeatSteps.(luts, f)
+        enableLuts = repeatSteps.(enableLuts, f)
+        sizes = sizes .* f
+        samplesPerStep = div(samplesPerStep, f)
+        timePerStep = samplesPerStep/samplingRate
+      end
+    end
     rampingSteps = Int64(ceil(rampTime/timePerStep))
     fractionSteps = Int64(ceil(daq.params.rampingFraction * sizes[1]))
-    if daq.params.allowRampTimeOptimization && (timePerStep-rampTime)>0.1
-      @warn "The configured sequence steps would waste $(timePerStep-rampTime)s per ramp up/down, decreasing the step size by a factor of 10!" maxlog=10
-      return setSequenceParams(daq, repeat.(luts,inner=(1,10)), repeat.(enableLuts,inner=(1,10)), 10stepsPerRepetition)
-    end
   end
+
+  @debug "Set sequence params" samplesPerStep
+  result = execute!(daq.rpc) do batch
+    @add_batch batch samplesPerStep!(daq.rpc, samplesPerStep)
+    @add_batch batch clearSequence!(daq.rpc)
+    @add_batch batch samplesPerStep(daq.rpc)
+  end
+  if any(!=(samplesPerStep), result[3])
+    error("The Red Pitayas report $(result[3]) samples per sequence step instead of the $samplesPerStep samples that were set.")
+  end
+  daq.samplesPerStep = samplesPerStep
 
   acqSeq = Array{AbstractSequence}(undef, length(daq.rpc))
   @sync for (i, rp) in enumerate(daq.rpc)
@@ -475,9 +555,9 @@ function prepareProtocolSequences(base::Sequence, daq::RedPitayaDAQ; numPeriodsP
   end
 
   stepfreq = 125e6/lcm(dfDivider(cpy))
-  if stepfreq > 10e3
-    if stepfreq/numPeriodsPerOffset > 10e3
-      error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50 and at least $(ceil(stepfreq/10e3/50)*50)!")
+  if stepfreq > maxSequenceStepRate
+    if stepfreq/numPeriodsPerOffset > maxSequenceStepRate
+      error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50 and at least $(ceil(stepfreq/maxSequenceStepRate/50)*50)!")
     else
       if (numPeriodsPerOffset/50 != numPeriodsPerOffset÷50)
         error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50!")
