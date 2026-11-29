@@ -63,7 +63,7 @@
   @test getPosition(rob) == scannerCoordOrigin(rob) + scannerCoordAxes(rob)[:,2] * u"mm"
 
   @testset "States" begin
-    rob = SimulatedRobot(deviceID="simRob", params=SimulatedRobotParams(), dependencies=Dict{String, Union{Device, Missing}}())
+    rob = SimulatedRobot(deviceID="simRob", params=SimulatedRobotParams(waitTime=0u"s"), dependencies=Dict{String, Union{Device, Missing}}())
     @test_throws "robot 'simRob' has to be in state DISABLED to perform the desired action. It was in state INIT instead." enable(rob)
     @test_throws RobotStateError disable(rob)
     setup(rob)
@@ -81,7 +81,7 @@
   end
 
   @testset "Moves and named positions" begin
-    params = SimulatedRobotParams(defaultVelocity=[1000, 1000, 1000]u"mm/s")
+    params = SimulatedRobotParams(defaultVelocity=[1000, 1000, 1000]u"mm/s", waitTime=0u"s")
     rob = SimulatedRobot(deviceID="simRob", params=params, dependencies=Dict{String, Union{Device, Missing}}())
     setup(rob)
     enable(rob)
@@ -150,7 +150,7 @@
     @test checkCoords(cm, [0 0 0; 0 150 0]u"mm") == [true, false]
     @test_throws "The CollisionModule is defined on scanner coordinates!" checkCoords(cm, RobotCoords([0, 0, 0]u"mm"))
 
-    params = SimulatedRobotParams(defaultVelocity=[1000, 1000, 1000]u"mm/s", axisRange=[[-300, 300], [-300, 300], [-300, 300]]u"mm")
+    params = SimulatedRobotParams(defaultVelocity=[1000, 1000, 1000]u"mm/s", axisRange=[[-300, 300], [-300, 300], [-300, 300]]u"mm", waitTime=0u"s")
     rob = SimulatedRobot(deviceID="simRob", params=params, dependencies=Dict{String, Union{Device, Missing}}("cm" => cm))
     @test checkPosition(rob, ScannerCoords([0, 0, 0]u"mm"))
     @test !checkPosition(rob, ScannerCoords([0, 150, 0]u"mm")) # outside of the bore

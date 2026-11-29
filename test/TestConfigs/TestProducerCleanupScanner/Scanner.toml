@@ -24,6 +24,7 @@ deviceType = "TestTemperatureController"
 
 [Devices.simulated_robot]
 deviceType = "SimulatedRobot"
+waitTime = "0s"
 
 [Devices.simulated_amplifier]
 deviceType = "SimulatedAmplifier"

@@ -57,6 +57,7 @@ deviceType = "SimulatedGaussMeter"
 
 [Devices.simulated_robot]
 deviceType = "SimulatedRobot"
+waitTime = "0s"
 coordinateSystem.axes = "y,z,x"
 coordinateSystem.origin = ["0mm", "0mm", "0mm"]
 dependencies = ["collision_module_1", "collision_module_2", "collision_module_3"]
