@@ -15,4 +15,8 @@
   @test protocol.params.positions === positions
   init(protocol)
   @test protocol.systemMeasState.measIsBGPos == [true, false, false, true]
+
+  protocol.params.bgMeas = 1
+  init(protocol)
+  @test protocol.systemMeasState.measIsBGPos == [true, false, false]
 end

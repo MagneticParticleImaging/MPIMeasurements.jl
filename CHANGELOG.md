@@ -115,6 +115,7 @@ Other:
 - `Protocol` throws a `ProtocolConfigurationError` naming the protocol type if the type is unknown, instead of a `MethodError`
 - `fillMDFCalibration` and `saveasMDF` accept `deltaSampleSize` in any length unit (e.g. mm) and convert it to m
 - `Protocol(dict, scanner)` no longer removes keys from the given configuration dict
+- `RobotBasedSystemMatrixProtocol` with `bgMeas = 1` measures the background at the first position instead of failing
 - `ConsoleProtocolHandler(scannerName, protocolName)` creates the protocol for the scanner of the handler instead of creating and initializing a second scanner
 - `ScannerCoords` and `RobotCoords` can be created from any vector of lengths; `RobotBasedSystemMatrixProtocol` failed in `init` because the positions of MPIFiles grids are static vectors
 - `RobotBasedSystemMatrixProtocol` with `bgMeas > 0` no longer replaces its configured `positions` by the positions including the background positions in `init`; initializing the protocol again added further background positions and treated the previous ones as foreground positions

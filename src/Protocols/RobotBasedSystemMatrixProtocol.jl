@@ -113,7 +113,8 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
   if protocol.params.bgMeas == 0
     positions = cartGrid
   else
-    bgIdx = round.(Int64, range(1, stop=length(cartGrid)+protocol.params.bgMeas, length=protocol.params.bgMeas ) )
+    # A single background measurement comes first, several are spread from the first to the last position
+    bgIdx = protocol.params.bgMeas == 1 ? [1] : round.(Int64, range(1, stop=length(cartGrid)+protocol.params.bgMeas, length=protocol.params.bgMeas ) )
     robot = getRobot(protocol.scanner)
     # BreakpointGrid can't handle ScannerCoords directly
     # But positions are (supposed to) given in ScannerCoords 
