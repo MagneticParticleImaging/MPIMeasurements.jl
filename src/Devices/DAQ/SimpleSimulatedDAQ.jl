@@ -8,6 +8,11 @@ Base.@kwdef struct SimpleSimulatedDAQParams <: DAQParams
   temperatureRiseSlope::Union{Dict{String, typeof(1.0u"s")}, Nothing} = nothing
   phaseChange::Union{Dict{String, typeof(1.0u"rad/K")}, Nothing} = nothing
   amplitudeChange::Union{Dict{String, typeof(1.0u"T/K")}, Nothing} = nothing
+
+  "Factor by which the simulated time runs faster than the wall-clock time."
+  speedUp::Float64 = 1.0
+  "Wall-clock time the producer waits before simulating each frame."
+  frameDelay::typeof(1.0u"s") = 0.0u"s"
 end
 
 "Create the params struct from a dict. Typically called during scanner instantiation."
@@ -32,13 +37,16 @@ Base.@kwdef mutable struct SimpleSimulatedDAQ <: AbstractDAQ
   "Waveform type: sine, triangle or custom"
   waveform::Union{Array{Waveform, 2}, Missing} = missing
 
-  txRunning::Bool = false
+  "Wall-clock time of `startTx` in seconds since the epoch; `nothing` while Tx is stopped."
+  txStart::Union{Float64, Nothing} = nothing
 
   
   "Number of periods within a frame."
   numPeriodsPerFrame::Int64 = 1
   "Number of samples per period."
   rxNumSamplingPoints::Int64 = 1
+  "Number of frames of the sequence including the frames that are averaged."
+  numFrames::Int64 = 1
 
   rxChannelIDMapping::Dict{String, Int64} = Dict{String, Int64}()
   rxChanIDs::Vector{String} = []
@@ -63,6 +71,10 @@ function setup(daq::SimpleSimulatedDAQ, sequence::Sequence)
   setupRx(daq, sequence)
 end
 
+prepareTx(daq::SimpleSimulatedDAQ, sequence::Sequence) = setupTx(daq, sequence)
+# Only periodic channels are simulated, so there are no sequence values to set
+setSequenceParams(daq::SimpleSimulatedDAQ, sequence::Sequence) = nothing
+
 function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   daq.baseFrequency = txBaseFrequency(sequence)
 
@@ -77,6 +89,7 @@ function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   end
 
   # Initialize fields
+  daq.refChanIDs = String[]
   numChannels_ = length(channels)
   numComponents_ = length([component for channel in periodicChannels for component in channel.components])
   daq.divider = zeros(Int64, (numComponents_, numChannels_))
@@ -111,7 +124,9 @@ end
 function setupRx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   daq.numPeriodsPerFrame = acqNumPeriodsPerFrame(sequence)
   daq.rxNumSamplingPoints = rxNumSamplesPerPeriod(sequence)
+  daq.numFrames = acqNumFrames(sequence) * acqNumFrameAverages(sequence)
   
+  daq.rxChanIDs = String[]
   for channel in rxChannels(sequence)
     scannerChannel = daq.params.channels[channel.id]
     push!(daq.rxChanIDs, channel.id)
@@ -120,12 +135,35 @@ function setupRx(daq::SimpleSimulatedDAQ, sequence::Sequence)
 end
 
 function startTx(daq::SimpleSimulatedDAQ)
-  daq.txRunning = true
+  daq.txStart = time()
 end
 
 function stopTx(daq::SimpleSimulatedDAQ)
-  daq.txRunning = false
+  daq.txStart = nothing
 end
+
+# The sequence has no ramps, its measurement covers all frames
+function getTiming(daq::SimpleSimulatedDAQ)
+  numSamples = daq.numFrames * daq.numPeriodsPerFrame * daq.rxNumSamplingPoints
+  return (start = 0, down = numSamples, finish = numSamples)
+end
+
+function currentSample(daq::SimpleSimulatedDAQ)
+  isnothing(daq.txStart) && error("Tx of the simple simulated DAQ `$(deviceID(daq))` is not running.")
+  simulatedTime = (time() - daq.txStart) * u"s" * daq.params.speedUp
+  # Period length as in `readDataPeriods`
+  cycle = lcm(daq.divider) / daq.baseFrequency
+  return floor(Int64, ustrip(NoUnits, simulatedTime / cycle) * daq.rxNumSamplingPoints)
+end
+
+function endSequence(daq::SimpleSimulatedDAQ, endSample)
+  while currentSample(daq) < endSample
+    sleep(0.001)
+  end
+  stopTx(daq)
+end
+
+rampDown(daq::SimpleSimulatedDAQ) = currentSample(daq)
 
 function setTxParams(daq::SimpleSimulatedDAQ, Γ; postpone=false)
 # Needs to update period and frame
@@ -239,6 +277,40 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
   return uMeas, uRef, reshape(t, (daq.rxNumSamplingPoints, numPeriods))
 end
 
+#### Producer/Consumer ####
+# The producer writes frames with all receive channels, each at the index of its scanner channel
+channelType(daq::SimpleSimulatedDAQ) = Array{Float32, 4}
+
+function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames; isControlStep = false)
+  rxIdx = channelIdx(daq, daq.rxChanIDs)
+  refIdx = channelIdx(daq, daq.refChanIDs)
+  startTx(daq)
+  try
+    for frame in 1:numFrames
+      iszero(daq.params.frameDelay) || sleep(ustrip(u"s", daq.params.frameDelay))
+      uMeas, uRef, _ = readData(daq, frame, 1)
+      frames = zeros(Float32, daq.rxNumSamplingPoints, maximum([rxIdx; refIdx]), daq.numPeriodsPerFrame, 1)
+      frames[:, rxIdx, :, :] = ustrip.(u"V", uMeas)
+      frames[:, refIdx, :, :] = ustrip.(u"V", uRef)
+      put!(channel, frames)
+    end
+  catch
+    # Without an end sample, `asyncProducer` does not end the sequence
+    stopTx(daq)
+    rethrow()
+  end
+  return getTiming(daq).finish
+end
+
+struct SimpleSimulatedAsyncBuffer <: AsyncBuffer
+  target::StorageBuffer
+end
+AsyncBuffer(buffer::StorageBuffer, daq::SimpleSimulatedDAQ) = SimpleSimulatedAsyncBuffer(buffer)
+push!(buffer::SimpleSimulatedAsyncBuffer, frames) = push!(buffer.target, frames)
+sinks!(buffer::SimpleSimulatedAsyncBuffer, sinks::Vector{SinkBuffer}) = sinks!(buffer.target, sinks)
+
+retrieveMeasAndRef!(frames, daq::SimpleSimulatedDAQ) = frames[:, channelIdx(daq, daq.rxChanIDs), :, :], frames[:, channelIdx(daq, daq.refChanIDs), :, :]
+
 numTxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating
 numRxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating
 numTxChannelsActive(daq::SimpleSimulatedDAQ) = length([channel for (id, channel) in daq.params.channels if channel isa TxChannelParams])
@@ -264,12 +336,18 @@ function simulateLangevinInduced(t::Vector{typeof(1.0u"s")}, B::Vector{typeof(1.
 
   ξ = (π*Dₖ^3*Mₛ*ustrip.(u"T", B))/(3*k_B*Tₐ)
   ξ̇ = (2π^2*Dₖ^3*Mₛ*ustrip.(u"Hz", f)*ustrip.(u"T", Bₘₐₓ))/(3*k_B*Tₐ)*cos.(2π*ustrip.(u"Hz", f)*ustrip.(u"s", t).+ustrip.(u"rad", ϕ))
-  Ṁ = c/(3*ν)*Mₛ*(-ξ̇.*csch.(ξ).^2 + ξ̇./(ξ.^2))
+  # 1/ξ² - csch²(ξ) tends to 1/3 for ξ → 0, where evaluating it gives NaN or loses all digits;
+  # the series is used for small ξ instead
+  langevinTerm(ξ) = abs(ξ) < 1e-3 ? 1/3 - ξ^2/15 : 1/ξ^2 - csch(ξ)^2
+  Ṁ = c/(3*ν)*Mₛ*ξ̇.*langevinTerm.(ξ)
 
   u = -Ṁ; # Yes, this is wrong since it doesn't reflect the coil geometry or anything else, but I don't care at this point
 
-  scalingFactor = 1/maximum(x->isnan(x) ? -Inf : x, u)
-  u = u.*scalingFactor # Scale to ±1 for the following correction and leave it like that; we assume a nice LNA ;)
+  # A signal without positive values, e.g. without field, is not scaled
+  uMax = maximum(x->isnan(x) ? -Inf : x, u)
+  if uMax > 0
+    u = u./uMax # Scale to ±1 for the following correction and leave it like that; we assume a nice LNA ;)
+  end
 
   # This at least makes the function work for most values of ϕ.
   # I don't think we have to care about all special cases here.
