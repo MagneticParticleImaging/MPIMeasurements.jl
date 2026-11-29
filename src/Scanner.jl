@@ -335,7 +335,9 @@ end
 function getDevices(scanner::MPIScanner, deviceType::String)
   knownDeviceTypes = deepsubtypes(Device)
   push!(knownDeviceTypes, Device)
-  deviceTypeSearched = knownDeviceTypes[findall(type->string(nameof(type))==deviceType, knownDeviceTypes)][1]
+  index = findfirst(type->string(nameof(type))==deviceType, knownDeviceTypes)
+  isnothing(index) && throw(ArgumentError("`$deviceType` is not a known device type."))
+  deviceTypeSearched = knownDeviceTypes[index]
   return getDevices(scanner, deviceTypeSearched)
 end
 function getDevices(scanner::MPIScanner, deviceIDs::Vector{String})

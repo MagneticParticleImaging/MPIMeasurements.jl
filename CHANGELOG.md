@@ -105,6 +105,7 @@ Other:
 - `TxDAQController`: the slew rate of AW sequences with more than 100000 frequencies is no longer overestimated, which could reject valid control values
 - clearer error message for an invalid amplifier power supply mode in the configuration
 - `stop(motor)` without delay no longer throws a `MethodError`
+- `getDevices(scanner, typeName)` with an unknown type name throws an error naming the type instead of a `BoundsError`
 - `ProtocolException` (and thus `CancelException` and `IllegalStateException`) are now a subtype of `Exception`
 - `WAVEFORM_ARBITRARY` is now exported for consistency
 - if switching on a device fails at the start of a measurement, the amplifiers and the AC power are switched off again and temperature control and robots are re-enabled

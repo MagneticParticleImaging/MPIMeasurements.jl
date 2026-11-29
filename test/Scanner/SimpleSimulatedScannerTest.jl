@@ -38,7 +38,7 @@
       @test_throws KeyError getDevice(scanner, "unknown")
       @test issetequal(deviceID.(getDevices(scanner, ["my_daq_id", "dummy_su", "unknown"])), ["my_daq_id", "dummy_su"])
       # An unknown device type name raises an error that names it
-      @test_broken try getDevices(scanner, "NoSuchDevice"); false catch ex; contains(sprint(showerror, ex), "NoSuchDevice") end
+      @test_throws "`NoSuchDevice` is not a known device type" getDevices(scanner, "NoSuchDevice")
 
       @test getDevice(deviceID, scanner, AbstractDAQ) == "my_daq_id"
       @test isnothing(getDevice(deviceID, scanner, RedPitayaDAQ))
