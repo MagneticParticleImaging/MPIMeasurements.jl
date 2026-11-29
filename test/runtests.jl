@@ -1,29 +1,7 @@
-using Test
-using Aqua
-using Unitful
-using Statistics
+using TestItemRunner
 
-using MPIMeasurements
+# Hardware tests are tagged `:hardware` and need the devices; see README.md
+@run_package_tests filter = ti -> !(:hardware in ti.tags)
 
-# Add test configurations to path
-testConfigDir = normpath(string(@__DIR__), "TestConfigs")
-addConfigurationPath(testConfigDir)
-
-@testset "MPIMeasurements" begin
-  @testset "Aqua" begin
-    @warn "Ambiguities and piracies are accepted for now"
-    Aqua.test_all(MPIMeasurements, ambiguities=false, piracies=false)
-  end
-
-  include("TestDevices.jl")
-  include("TestStubs.jl")
-  include("Scanner/ScannerTests.jl")
-  include("Devices/DeviceTests.jl")
-  include("Sequences/SequenceTests.jl")
-  include("Storage/StorageTests.jl")
-  include("Protocols/ProtocolTests.jl")
-  include("Utils/UtilTests.jl")
-
-  # Subpackages (e.g. MPIMeasurementsTinkerforge) are tested in a separate CI job
-  # against this checkout, see .github/workflows/ci.yml.
-end
+# Subpackages (e.g. MPIMeasurementsTinkerforge) are tested in a separate CI job
+# against this checkout, see .github/workflows/ci.yml.
