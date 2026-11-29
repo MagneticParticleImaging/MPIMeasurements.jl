@@ -6,11 +6,11 @@
     @test numChannels(sensor) == 1
     @test getTemperature(sensor, 1) == 42u"°C"
     # A temperature sensor also implements getTemperatures, getChannelNames and getChannelGroups
-    @test_broken length(getTemperatures(sensor)) == 1
-    @test_broken length(getChannelNames(sensor)) == 1
-    @test_broken length(getChannelGroups(sensor)) == 1
+    @test length(getTemperatures(sensor)) == 1
+    @test length(getChannelNames(sensor)) == 1
+    @test length(getChannelGroups(sensor)) == 1
     # `init` marks the sensor as present
     init(sensor)
-    @test_broken MPIMeasurements.isPresent(sensor)
+    @test MPIMeasurements.isPresent(sensor)
   end
 end

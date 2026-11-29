@@ -87,6 +87,7 @@ Other:
 - removed `isBackground` for `AcquisitionSettings` and `Sequence`; it never worked
 - `dfStrength` and `dfPhase` now return the values of all periods and throw a `SequenceConfigurationError` if the drive-field components have different numbers of periods, before multiple periods were ignored
 - removed the `bgdata` keyword of `saveasMDF(store, scanner, sequence, data, mdf)` and the methods `fillMDFMeasurement(mdf, sequence, data, bgdata)` with their keywords `bgDriveField` and `bgTransmit`; to store background frames, pass all frames in `data` (and in `temperatures`, `drivefield`, `applied`) and mark the background frames with `isBackgroundFrame`, as in `saveasMDF(store, scanner, sequence, data, isBackgroundFrame, mdf)`
+- `getTemperature(::SimulatedTemperatureSensor)` without channel is renamed to `getTemperatures`, as in the `TemperatureSensor` interface
 - type names in configurations (`type`, `deviceType`) and in `getDevices(scanner, typeName)` are matched against the type name without module prefix; a module-qualified name such as `"MyPackage.MyDevice"` is no longer found
 
 ### New features
@@ -124,7 +125,7 @@ Other:
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
 - `SimpleSimulatedDAQ`: `setup` and `readData` no longer fail; the simulated voltages use the channel calibration at the drive-field frequency; `simulateLangevinInduced` no longer throws a `BoundsError` for zero phase
 - `DummyDAQ`: `retrieveMeasAndRef!` returns all complete frames in the buffer instead of failing for more than one frame, and `frameAverageBufferSize` and `setTxParams(daq, amplitude, frequency)` work
-- fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`
+- fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`; `SimulatedTemperatureSensor` implements the `TemperatureSensor` interface and is marked as present by `init`
 
 ## 0.6.2
 - the `calibration` (transfer function) of a DAQ channel in the Scanner.toml can be given as a table that maps frequencies to values (#115)
