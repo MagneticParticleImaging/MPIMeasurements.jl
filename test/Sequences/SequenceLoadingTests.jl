@@ -187,6 +187,11 @@
     # The existing configuration fixture round-trips as well
     seq5 = sequenceFromTOML(joinpath(testConfigDir, "TestDeviceWorkingScanner", "Sequences", "1DSequence.toml"))
     @test sequenceFromDict(MPIMeasurements.toDict(seq5)) == seq5
+
+    # Types are written and resolved by their name without module, also for types that are
+    # not visible from Main
+    @test MPIMeasurements.toDict(StubPackage.PackageTxChannel("pkg"))["type"] == "PackageTxChannel"
+    @test MPIMeasurements.getConcreteType(MPIMeasurements.TxChannel, "PackageTxChannel") == StubPackage.PackageTxChannel
   end
 
   @testset "Special channel types" begin

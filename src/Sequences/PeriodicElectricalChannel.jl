@@ -280,7 +280,7 @@ id(component::PeriodicElectricalComponent) = component.id
 id(component::ArbitraryElectricalComponent) = component.id
 
 function toDict!(dict, component::ElectricalComponent)
-  dict["type"] = string(typeof(component))
+  dict["type"] = string(nameof(typeof(component)))
   for field in [x for x in fieldnames(typeof(component)) if !in(x, [:id])]
     dict[String(field)] = toDictValue(getproperty(component, field))
   end
@@ -288,7 +288,7 @@ function toDict!(dict, component::ElectricalComponent)
 end
 
 function toDict!(dict, channel::PeriodicElectricalChannel)
-  dict["type"] = string(typeof(channel))
+  dict["type"] = string(nameof(typeof(channel)))
   for field in [x for x in fieldnames(typeof(channel)) if !in(x, [:id, :components])]
     dict[String(field)] = toDictValue(getproperty(channel, field))
   end

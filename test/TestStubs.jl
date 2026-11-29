@@ -29,3 +29,12 @@ function unconnectedRedPitayaDAQ(channels = Dict{String, MPIMeasurements.DAQChan
   params = MPIMeasurements.RedPitayaDAQParams(channels = channels, ips = String[])
   return RedPitayaDAQ(deviceID = "testRedPitaya", params = params, dependencies = Dict{String, Union{Device, Missing}}())
 end
+
+# Channel type of another module, which is not visible unqualified from Main like the types
+# of packages that extend MPIMeasurements
+module StubPackage
+  using MPIMeasurements
+  struct PackageTxChannel <: MPIMeasurements.TxChannel
+    id::String
+  end
+end

@@ -34,7 +34,7 @@ function getConcreteType(supertype_::Type, type::String)
   knownTypes = deepsubtypes(supertype_)
   foundImplementation = nothing
   for Implementation in knownTypes
-    if string(Implementation) == type
+    if string(nameof(Implementation)) == type
       foundImplementation = Implementation
     end
   end

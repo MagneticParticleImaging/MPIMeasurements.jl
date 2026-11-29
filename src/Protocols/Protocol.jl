@@ -91,7 +91,7 @@ function Protocol(protocolName::AbstractString, scanner::MPIScanner)
 end
 
 function toDict!(dict, protocol::Protocol)
-  dict["type"] = string(typeof(protocol))
+  dict["type"] = string(nameof(typeof(protocol)))
   dict["description"] = description(protocol)
   dict["targetScanner"] = name(scanner(protocol))
   toDict!(dict, params(protocol))
