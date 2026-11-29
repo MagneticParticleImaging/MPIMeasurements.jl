@@ -87,7 +87,7 @@ Other:
 - removed `isBackground` for `AcquisitionSettings` and `Sequence`; it never worked
 - `dfStrength` and `dfPhase` now return the values of all periods and throw a `SequenceConfigurationError` if the drive-field components have different numbers of periods, before multiple periods were ignored
 - removed the `bgdata` keyword of `saveasMDF(store, scanner, sequence, data, mdf)` and the methods `fillMDFMeasurement(mdf, sequence, data, bgdata)` with their keywords `bgDriveField` and `bgTransmit`; to store background frames, pass all frames in `data` (and in `temperatures`, `drivefield`, `applied`) and mark the background frames with `isBackgroundFrame`, as in `saveasMDF(store, scanner, sequence, data, isBackgroundFrame, mdf)`
-- type names in configurations (`type`, `deviceType`) are matched against the type name without module prefix; a module-qualified name such as `"MyPackage.MyDevice"` is no longer found
+- type names in configurations (`type`, `deviceType`) and in `getDevices(scanner, typeName)` are matched against the type name without module prefix; a module-qualified name such as `"MyPackage.MyDevice"` is no longer found
 
 ### New features
 - frequencies in a `calibration`/`transferFunction` table in the Scanner.toml can be given with a unit (e.g. `"25 kHz"`); numbers without unit are in Hz, angular frequencies such as `"1 rad/s"` or `"60 rpm"` are not possible
@@ -113,7 +113,7 @@ Other:
 - the example sequences and protocols in `config/` load again; removed outdated scripts from `example/`
 - fixed a deprecation warning and orphaned file handles
 - a type name in a sequence, protocol or scanner configuration is only resolved to a type of the expected kind; a channel `type` naming a device that had been loaded before gave a `MethodError` instead of the unknown-type error
-- type names in sequence, protocol and scanner configurations are found regardless of whether MPIMeasurements (or the package defining the type) is loaded with `using` in `Main`, and `toDict`/`toTOML` of channels, components and protocols write the type name without module prefix, so that the written files can be read again
+- type names in sequence, protocol and scanner configurations are found regardless of whether MPIMeasurements (or the package defining the type) is loaded with `using` in `Main`, and `toDict`/`toTOML` of channels, components and protocols write the type name without module prefix, so that the written files can be read again; the same holds for `getDevices(scanner, typeName)`
 - `Protocol` throws a `ProtocolConfigurationError` naming the protocol type if the type is unknown, instead of a `MethodError`
 - `fillMDFCalibration` and `saveasMDF` accept `deltaSampleSize` in any length unit (e.g. mm) and convert it to m
 - `Protocol(dict, scanner)` no longer removes keys from the given configuration dict

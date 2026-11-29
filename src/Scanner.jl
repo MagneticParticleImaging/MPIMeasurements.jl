@@ -335,7 +335,7 @@ end
 function getDevices(scanner::MPIScanner, deviceType::String)
   knownDeviceTypes = deepsubtypes(Device)
   push!(knownDeviceTypes, Device)
-  deviceTypeSearched = knownDeviceTypes[findall(type->string(type)==deviceType, knownDeviceTypes)][1]
+  deviceTypeSearched = knownDeviceTypes[findall(type->string(nameof(type))==deviceType, knownDeviceTypes)][1]
   return getDevices(scanner, deviceTypeSearched)
 end
 function getDevices(scanner::MPIScanner, deviceIDs::Vector{String})
@@ -374,7 +374,7 @@ Retrieve a device of a specific `deviceType` if it can be unambiguously retrieve
 function getDevice(scanner::MPIScanner, deviceType::Type{<:Device})
   devices = getDevices(scanner, deviceType)
   if length(devices) > 1
-    error("The scanner has more than one $(string(deviceType)) device. Therefore, a single $(string(deviceType)) cannot be retrieved unambiguously.")
+    error("The scanner has more than one $(nameof(deviceType)) device. Therefore, a single $(nameof(deviceType)) cannot be retrieved unambiguously.")
   elseif length(devices) == 0
     return nothing
   else
