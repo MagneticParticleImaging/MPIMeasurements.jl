@@ -179,13 +179,6 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
   for (sendChannelID, sendChannel) in [(id, channel) for (id, channel) in daq.params.channels if channel isa DAQTxChannelParams] 
     sendChannelIdx = sendChannel.channelIdx
 
-    # Work with field for now
-    if dimension(daq.amplitude[1]) == dimension(u"T")
-      factor = 1.0u"T/T"
-    else
-      factor = 1/scannerChannel.calibration # TODO/JA: figure out how to include change here
-    end
-
     temperatureRise = daq.params.temperatureRise[sendChannelID]
     temperatureRiseSlope = daq.params.temperatureRiseSlope[sendChannelID]
     phaseChange = daq.params.phaseChange[sendChannelID]
@@ -208,18 +201,27 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
     uᵣₑ = zeros(length(t))u"V"
     for componentIdx in 1:size(daq.amplitude, 1)
       f = daq.baseFrequency/daq.divider[componentIdx, sendChannelIdx]
+      # Only the magnitude of the calibration is simulated, not its phase
+      calib = abs(calibration(daq, sendChannel, ustrip(u"Hz", f)))
+
+      # Work with field for now
+      if dimension(daq.amplitude[1]) == dimension(u"T")
+        factor = 1.0u"T/T"
+      else
+        factor = 1/calib # TODO/JA: figure out how to include change here
+      end
       Bₘₐₓ = daq.amplitude[componentIdx, sendChannelIdx, 1]*factor
       ϕ = daq.phase[componentIdx, sendChannelIdx, 1]
 
       Bᵢ = Bₘₐₓ.*sin.(2π*f*t.+ϕ) # Desired, ideal field without drift
       Bᵣ = (Bₘₐₓ.+ΔB).*sin.(2π*f*t.+ϕ.+Δϕ) # Field with drift of phase and amplitude
 
-      uₜₓ .+= Bᵢ.*sendChannel.calibration # TODO/JA: figure out how to include change here
+      uₜₓ .+= Bᵢ.*calib # TODO/JA: figure out how to include change here
       uᵣₓ .+= simulateLangevinInduced(t, Bᵣ, f, ϕ.+Δϕ) # f is not completely correct due to the phase change, but this is only a rough approximation anyways
 
       # Assumes the same induced voltage from the field as given out with uₜₓ,
       # just with a slight change in phase and amplitude
-      uᵣₑ .+= Bᵣ.*sendChannel.calibration # TODO/JA: figure out how to include change here
+      uᵣₑ .+= Bᵣ.*calib # TODO/JA: figure out how to include change here
     end
     
     # Assumes one reference and one measurement channel for each send channel
