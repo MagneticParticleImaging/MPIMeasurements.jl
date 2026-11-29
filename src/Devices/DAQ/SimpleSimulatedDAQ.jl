@@ -37,8 +37,8 @@ Base.@kwdef mutable struct SimpleSimulatedDAQ <: AbstractDAQ
   "Waveform type: sine, triangle or custom"
   waveform::Union{Array{Waveform, 2}, Missing} = missing
 
-  "Wall-clock time of `startTx` in seconds since the epoch; `nothing` while Tx is stopped."
-  txStart::Union{Float64, Nothing} = nothing
+  "Value of `time_ns()` at `startTx`; `nothing` while Tx is stopped."
+  txStart::Union{UInt64, Nothing} = nothing
 
   
   "Number of periods within a frame."
@@ -135,7 +135,7 @@ function setupRx(daq::SimpleSimulatedDAQ, sequence::Sequence)
 end
 
 function startTx(daq::SimpleSimulatedDAQ)
-  daq.txStart = time()
+  daq.txStart = time_ns()
 end
 
 function stopTx(daq::SimpleSimulatedDAQ)
@@ -150,7 +150,7 @@ end
 
 function currentSample(daq::SimpleSimulatedDAQ)
   isnothing(daq.txStart) && error("Tx of the simple simulated DAQ `$(deviceID(daq))` is not running.")
-  simulatedTime = (time() - daq.txStart) * u"s" * daq.params.speedUp
+  simulatedTime = (time_ns() - daq.txStart) * u"ns" * daq.params.speedUp
   # Period length as in `readDataPeriods`
   cycle = lcm(daq.divider) / daq.baseFrequency
   return floor(Int64, ustrip(NoUnits, simulatedTime / cycle) * daq.rxNumSamplingPoints)
