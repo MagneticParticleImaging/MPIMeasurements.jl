@@ -6,7 +6,7 @@ end
 
 include("Amplifier/AmplifierTests.jl")
 include("CollisionModule/ColisionModuleTests.jl")
-#include("DAQ/DAQTests.jl")
+include("DAQ/DAQTests.jl")
 include("DAQ/RedPitayaDecimationTest.jl")
 include("DAQ/RedPitayaTxLimitTest.jl")
 include("DAQ/RedPitayaRampOptimizationTest.jl")

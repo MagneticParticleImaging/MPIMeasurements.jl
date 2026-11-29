@@ -39,8 +39,7 @@ limitPeak = "1V"
 sinkImpedance = "HIGH"
 #allowedWaveforms = ["sine"]
 calibration = "0.1V/mT"
-feedback.channelID = "feedback_main"
-feedback.calibration = "10mT/V"
+feedbackChannelID = "feedback_main"
 
 [Devices.my_daq_id.rx_main]
 type = "rx"
@@ -51,6 +50,7 @@ limitPeak = "1V"
 type = "rx"
 channel = 2
 limitPeak = "1V"
+transferFunction = "10mT/V"
 
 [Devices.simulated_gaussmeter]
 deviceType = "SimulatedGaussMeter"
