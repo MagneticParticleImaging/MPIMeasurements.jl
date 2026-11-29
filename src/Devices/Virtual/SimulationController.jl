@@ -27,7 +27,7 @@ getSimulationController(scanner::MPIScanner) = getSimulationControllers(scanner)
 
 function _init(simCont::SimulationController)
   if !isnothing(simCont.params.initialCoilTemperatures)
-    simCont.coilTemperatures = simCont.params.initialCoilTemperatures
+    simCont.coilTemperatures = copy(simCont.params.initialCoilTemperatures)
   end
 end
 
