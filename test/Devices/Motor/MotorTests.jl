@@ -10,7 +10,8 @@
     @test MPIMeasurements.isPresent(stepper)
     @test_logs (:debug, "Driving 10 steps with a step size of 1.0°.") min_level = Base.CoreLogging.Debug driveSteps(stepper, 10)
     # A stepper motor is a StepperMotor and reports its progress
-    @test_broken stepper isa StepperMotor
+    @test stepper isa StepperMotor
+    @test progress(stepper) == 1.0
     deviceTest(stepper)
   end
 end
