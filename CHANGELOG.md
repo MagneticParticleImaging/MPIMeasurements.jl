@@ -109,6 +109,7 @@ Other:
 - clearer errors for unknown channel, component and device types and for invalid units
 - the example sequences and protocols in `config/` load again; removed outdated scripts from `example/`
 - fixed a deprecation warning and orphaned file handles
+- a type name in a sequence, protocol or scanner configuration is only resolved to a type of the expected kind; a channel `type` naming a device that had been loaded before gave a `MethodError` instead of the unknown-type error
 
 ## 0.6.2
 - the `calibration` (transfer function) of a DAQ channel in the Scanner.toml can be given as a table that maps frequencies to values (#115)

@@ -14,6 +14,12 @@
     unknownComponent() = (dict = fixture(); dfChannel(dict, "chanx")["c1"]["type"] = "NoSuchComponent"; dict)
     @test_throws ErrorException sequenceFromDict(unknownComponent())
     @test_throws "Component c1 has an unknown channel type `NoSuchComponent`" sequenceFromDict(unknownComponent())
+
+    # A type name is only resolved among the subtypes of the requested supertype
+    @test MPIMeasurements.getConcreteType(MPIMeasurements.Device, "SimulatedRobot") == SimulatedRobot
+    deviceAsChannel = fixture()
+    dfChannel(deviceAsChannel, "chanx")["type"] = "SimulatedRobot"
+    @test_throws "Channel chanx has an unknown channel type `SimulatedRobot`" sequenceFromDict(deviceAsChannel)
   end
 
   @testset "The input dict is left unchanged" begin

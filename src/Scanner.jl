@@ -26,10 +26,10 @@ end
 
 Retrieve the concrete type of a given supertype corresponding to a given string.
 """
-concreteTypesCache = Dict{String, Type}()
+concreteTypesCache = Dict{Tuple{Type, String}, Type}()
 function getConcreteType(supertype_::Type, type::String)
-  if haskey(concreteTypesCache, type)
-    return concreteTypesCache[type]
+  if haskey(concreteTypesCache, (supertype_, type))
+    return concreteTypesCache[(supertype_, type)]
   end
   knownTypes = deepsubtypes(supertype_)
   foundImplementation = nothing
@@ -39,7 +39,7 @@ function getConcreteType(supertype_::Type, type::String)
     end
   end
   if !isnothing(foundImplementation)
-    push!(concreteTypesCache, type=>foundImplementation)
+    push!(concreteTypesCache, (supertype_, type)=>foundImplementation)
   end
   return foundImplementation
 end
