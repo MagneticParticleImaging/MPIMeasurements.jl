@@ -39,3 +39,10 @@
     rm(stubRoot, recursive = true, force = true)
   end
 end
+
+@testset "Invalid protocol configurations" begin
+  scanner_ = MPIScanner("TestSimpleSimulatedScanner")
+  protocolDict = Dict{String, Any}("name" => "Unknown", "description" => "",
+    "targetScanner" => "TestSimpleSimulatedScanner", "type" => "NoSuchProtocol")
+  @test_throws "The protocol type `NoSuchProtocol` is unknown" Protocol(protocolDict, scanner_)
+end

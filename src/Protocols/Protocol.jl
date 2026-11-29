@@ -68,9 +68,10 @@ function Protocol(protocolDict::Dict{String, Any}, scanner::MPIScanner)
     throw(ProtocolConfigurationError("There is no protocol type given in the configuration."))
   end 
 
+  ProtocolImpl = getConcreteType(Protocol, protocolType)
+  isnothing(ProtocolImpl) && throw(ProtocolConfigurationError("The protocol type `$protocolType` is unknown."))
   paramsType = getConcreteType(ProtocolParams, protocolType*"Params")
   params = paramsType(protocolDict, scanner)
-  ProtocolImpl = getConcreteType(Protocol, protocolType)
 
   return ProtocolImpl(name=name, description=description, scanner=scanner, params=params)
 end

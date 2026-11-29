@@ -112,6 +112,7 @@ Other:
 - fixed a deprecation warning and orphaned file handles
 - a type name in a sequence, protocol or scanner configuration is only resolved to a type of the expected kind; a channel `type` naming a device that had been loaded before gave a `MethodError` instead of the unknown-type error
 - type names in sequence, protocol and scanner configurations are found regardless of whether MPIMeasurements (or the package defining the type) is loaded with `using` in `Main`, and `toDict`/`toTOML` of channels, components and protocols write the type name without module prefix, so that the written files can be read again
+- `Protocol` throws a `ProtocolConfigurationError` naming the protocol type if the type is unknown, instead of a `MethodError`
 
 ## 0.6.2
 - the `calibration` (transfer function) of a DAQ channel in the Scanner.toml can be given as a table that maps frequencies to values (#115)
