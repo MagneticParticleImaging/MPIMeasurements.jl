@@ -11,7 +11,7 @@ include("DAQ/RedPitayaDecimationTest.jl")
 include("DAQ/RedPitayaTxLimitTest.jl")
 include("DAQ/RedPitayaRampOptimizationTest.jl")
 include("Virtual/TxDAQControllerTest.jl")
-#include("GaussMeter/GaussMeterTests.jl")
+include("GaussMeter/GaussMeterTests.jl")
 include("Robots/RobotTests.jl")
 
 @testset "Devices" begin
