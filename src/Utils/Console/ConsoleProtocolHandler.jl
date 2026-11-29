@@ -34,7 +34,7 @@ ConsoleProtocolHandler(scanner::MPIScanner) = ConsoleProtocolHandler(scanner, Pr
 ConsoleProtocolHandler(scanner::String) = ConsoleProtocolHandler(MPIScanner(scanner))
 function ConsoleProtocolHandler(scanner::String, protocol::String)
   scanner_ = MPIScanner(scanner)
-  return ConsoleProtocolHandler(scanner_, Protocol(protocol, scanner))
+  return ConsoleProtocolHandler(scanner_, Protocol(protocol, scanner_))
 end
 
 Base.close(cph::ConsoleProtocolHandler) = close(cph.scanner)

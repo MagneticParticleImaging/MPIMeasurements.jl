@@ -46,3 +46,12 @@ end
     "targetScanner" => "TestSimpleSimulatedScanner", "type" => "NoSuchProtocol")
   @test_throws "The protocol type `NoSuchProtocol` is unknown" Protocol(protocolDict, scanner_)
 end
+
+@testset "ConsoleProtocolHandler from scanner and protocol names" begin
+  # The dataset store of the scanner is created relative to the working directory
+  cph = cd(mktempdir()) do
+    ConsoleProtocolHandler("TestSimpleSimulatedScanner", "SimulatedDAQMeasurement")
+  end
+  @test cph.protocol.scanner === cph.scanner
+  close(cph)
+end

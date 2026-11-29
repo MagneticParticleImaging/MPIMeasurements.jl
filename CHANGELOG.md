@@ -114,6 +114,7 @@ Other:
 - type names in sequence, protocol and scanner configurations are found regardless of whether MPIMeasurements (or the package defining the type) is loaded with `using` in `Main`, and `toDict`/`toTOML` of channels, components and protocols write the type name without module prefix, so that the written files can be read again
 - `Protocol` throws a `ProtocolConfigurationError` naming the protocol type if the type is unknown, instead of a `MethodError`
 - `fillMDFCalibration` and `saveasMDF` accept `deltaSampleSize` in any length unit (e.g. mm) and convert it to m
+- `ConsoleProtocolHandler(scannerName, protocolName)` creates the protocol for the scanner of the handler instead of creating and initializing a second scanner
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
 
 ## 0.6.2
