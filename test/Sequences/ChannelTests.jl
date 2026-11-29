@@ -49,6 +49,11 @@
     @test !MPIMeasurements.unitIsTesla(chan2)
     # No deprecation warning (shown when Julia runs with --depwarn=yes, as in Pkg.test)
     @test_logs MPIMeasurements.unitIsTesla(chan2)
+
+    stepDict(enable) = Dict{String, Any}("type" => "StepwiseElectricalChannel", "divider" => 12,
+      "values" => ["1.0mT", "2.0mT"], "enable" => enable)
+    @test MPIMeasurements.enableValues(MPIMeasurements.createFieldChannel("s", stepDict([true, false]))) == [true, false]
+    @test_throws "one entry per value (2), but it has 3 entries" MPIMeasurements.createFieldChannel("s", stepDict([true, false, true]))
   end
 
   @testset "PeriodicElectricalChannel and components" begin

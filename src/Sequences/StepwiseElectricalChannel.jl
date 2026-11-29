@@ -28,6 +28,9 @@ function createFieldChannel(channelID::AbstractString, channelType::Type{Stepwis
   if mod(divider, length(values)) != 0
     error("The divider $(divider) needs to be a multiple of the $(length(values))")
   end
+  if !isempty(enable) && length(enable) != length(values)
+    throw(SequenceConfigurationError("The `enable` of channel $channelID must be empty or have one entry per value ($(length(values))), but it has $(length(enable)) entries."))
+  end
   
   return StepwiseElectricalChannel(;id=channelID, divider, values, enable)
 end
