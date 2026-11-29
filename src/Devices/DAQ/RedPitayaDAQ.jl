@@ -394,7 +394,8 @@ function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{<:Union{Nothing, Arra
 
   rampingSteps = 0
   fractionSteps = 0
-  if !isempty(daq.rampingChannel)
+  # The ramping steps are part of the LUT sequences; without LUTs there is nothing to ramp
+  if !isempty(daq.rampingChannel) && !isempty(sizes)
     result = execute!(daq.rpc) do batch
       for i in daq.rampingChannel
         @add_batch batch rampingDAC(daq.rpc, i)
