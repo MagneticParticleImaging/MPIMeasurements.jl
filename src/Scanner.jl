@@ -21,12 +21,13 @@ function deepsubtypes(type::Type)
   return allSubtypes
 end
 
+concreteTypesCache = Dict{Tuple{Type, String}, Type}()
+
 """
     $(SIGNATURES)
 
 Retrieve the concrete type of a given supertype corresponding to a given string.
 """
-concreteTypesCache = Dict{Tuple{Type, String}, Type}()
 function getConcreteType(supertype_::Type, type::String)
   if haskey(concreteTypesCache, (supertype_, type))
     return concreteTypesCache[(supertype_, type)]
