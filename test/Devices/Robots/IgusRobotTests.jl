@@ -1,6 +1,6 @@
 using Gtk
 params = IgusRobotParams()
-rob = IgusRobot("igusRob",params)
+rob = IgusRobot(deviceID="igusRob", params=params, dependencies=Dict{String, Union{Device, Missing}}())
 
 if ask_dialog("You are trying to start the Igus robot hardware test. Please ensure that the robot is turned on, is able to reference itself and can move at least 50mm in the positive direction. Please continue only if the robot is safe to move!","Cancel","Start test")
     if isReferenced(rob)

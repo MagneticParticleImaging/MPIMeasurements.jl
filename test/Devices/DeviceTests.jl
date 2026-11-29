@@ -12,8 +12,7 @@ include("DAQ/RedPitayaTxLimitTest.jl")
 include("DAQ/RedPitayaRampOptimizationTest.jl")
 include("Virtual/TxDAQControllerTest.jl")
 #include("GaussMeter/GaussMeterTests.jl")
-#include("Virtual/VirtualDeviceTests.jl")
-#include("Robots/RobotTests.jl")
+include("Robots/RobotTests.jl")
 
 @testset "Devices" begin
   testScanner = "TestSimpleSimulatedScanner"

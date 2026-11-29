@@ -1,9 +1,13 @@
 using InteractiveUtils: subtypes
 
 @testset "Robot" begin
-  @testset "test $rob_type interface" for rob_type in subtypes(Robot)
-    par_type = eval(Symbol(string(rob_type)*"Params"))
-    params = par_type()
+  # Constructing a robot does not connect to it
+  robots = [BrukerRobot => BrukerRobotParams(), DummyRobot => DummyRobotParams(), IgusRobot => IgusRobotParams(),
+            IselRobot => IselRobotPortParams(serial_port = "unused", baudrate = 19200), SimulatedRobot => SimulatedRobotParams(),
+            StepcraftRobot => StepcraftRobotParams(invertRefAxes = [false, false, false])]
+  @test issetequal(first.(robots), subtypes(Robot))
+
+  @testset "test $rob_type interface" for (rob_type, params) in robots
     rob = rob_type(deviceID="test", params=params, dependencies=Dict{String, Union{Device, Missing}}())
 
     degrees = dof(rob)
@@ -32,6 +36,8 @@ using InteractiveUtils: subtypes
     include("SimulatedRobotTests.jl")
   end
 
+  # Hardware tests, run with `Pkg.test(test_args = ["igus"])` or `["isel"]`; they need the
+  # robot and the Gtk package, which is not a test dependency
   if "igus" in ARGS
     @testset "IgusRobot" begin
     include("IgusRobotTests.jl")
@@ -41,12 +47,6 @@ using InteractiveUtils: subtypes
   if "isel" in ARGS
     @testset "IselRobot" begin
     include("IselRobotTests.jl")
-    end
-  end
-
-  if "brukerrobot" in ARGS
-    @testset "BrukerRobot" begin
-    include("BrukerRobotTests.jl")
     end
   end
 end
