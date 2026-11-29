@@ -101,6 +101,10 @@ const DateTime = MPIMeasurements.Dates.DateTime
     mdf = MF.MDFv2InMemory()
     MPIMeasurements.fillMDFCalibration(mdf, grid; deltaSampleSize = [0.001, 0.002, 0.0005] .* u"m")
     @test MF.calibDeltaSampleSize(mdf) == [0.001, 0.002, 0.0005]
+    # ... also if it is given in another length unit
+    mdf = MF.MDFv2InMemory()
+    MPIMeasurements.fillMDFCalibration(mdf, grid; deltaSampleSize = [1, 2, 0.5] .* u"mm")
+    @test MF.calibDeltaSampleSize(mdf) ≈ [0.001, 0.002, 0.0005]
 
     # Hybrid calibration from offset fields on a 2 x 2 x 1 grid (last dimension: x, y, z)
     offsets = zeros(2, 2, 1, 3)
@@ -118,6 +122,9 @@ const DateTime = MPIMeasurements.Dates.DateTime
     mdf = MF.MDFv2InMemory()
     MPIMeasurements.fillMDFCalibration(mdf, offsets; deltaSampleSize = [0.001, 0.002, 0.0005] .* u"m")
     @test MF.calibDeltaSampleSize(mdf) == [0.001, 0.002, 0.0005]
+    mdf = MF.MDFv2InMemory()
+    MPIMeasurements.fillMDFCalibration(mdf, offsets; deltaSampleSize = [1, 2, 0.5] .* u"mm")
+    @test MF.calibDeltaSampleSize(mdf) ≈ [0.001, 0.002, 0.0005]
 
     # Other position types are not supported and only produce a warning
     mdf = MF.MDFv2InMemory()
@@ -168,10 +175,11 @@ const DateTime = MPIMeasurements.Dates.DateTime
       # System matrices go to the calibration folder
       grid = MF.RegularGridPositions([3, 1, 1], [3.0, 1.0, 1.0] .* u"mm", [0.0, 0.0, 0.0] .* u"mm")
       mdf = MF.MDFv2InMemory()
-      filename = MF.saveasMDF(store, simulatedScanner, seq, data, grid, zeros(Bool, 3), mdf; storeAsSystemMatrix = true)
+      filename = MF.saveasMDF(store, simulatedScanner, seq, data, grid, zeros(Bool, 3), mdf; storeAsSystemMatrix = true, deltaSampleSize = [1, 1, 1] .* u"mm")
       @test isfile(filename)
       @test MF.calibSize(mdf) == [3, 1, 1]
       @test MF.calibMethod(mdf) == "robot"
+      @test MF.calibDeltaSampleSize(mdf) ≈ [0.001, 0.001, 0.001]
 
       # Without study name and time, defaults are used
       mdf = MF.MDFv2InMemory()
