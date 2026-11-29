@@ -284,7 +284,7 @@ function simulateLangevinInduced(t::Vector{typeof(1.0u"s")}, B::Vector{typeof(1.
     end
 
     # Detect jumps, and yes this is crude...
-    for i in 1:length(u)-1
+    for i in 1:length(u)-2
       du = u[i]-u[i+1]
       if du > 0.2
         u[i+1] = sign(u[i+2])

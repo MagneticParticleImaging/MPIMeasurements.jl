@@ -10,6 +10,6 @@
     @test maximum(u) ≈ 1.0u"V"
     @test !any(isnan, u)
     # Zero phase works for a full period
-    @test_broken length(simulateLangevinInduced(t, 0.02u"T" .* sin.(2π * f * t), f, 0.0u"rad")) == length(t)
+    @test length(simulateLangevinInduced(t, 0.02u"T" .* sin.(2π * f * t), f, 0.0u"rad")) == length(t)
   end
 end
