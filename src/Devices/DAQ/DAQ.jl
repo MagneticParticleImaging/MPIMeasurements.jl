@@ -378,11 +378,18 @@ end
 
 
 #### Measurement Related Functions ####
-@mustimplement startProducer(channel::Channel, daq::AbstractDAQ, numFrames; isControlStep)
+# The producer started by `startProducer` writes elements of type `channelType(daq)` to the
+# channel. The consumer pushes them into the buffer created by `AsyncBuffer(buffer, daq)`, which
+# turns them into frames containing all receive channels of the DAQ (samples × channels ×
+# periods × frames) and pushes these frames to its target `buffer`. A `FrameSplitterBuffer`
+# separates the measurement and reference channels of the frames with `retrieveMeasAndRef!`.
+@mustimplement startProducer(channel::Channel, daq::AbstractDAQ, numFrames; isControlStep) # Starts Tx, writes the measured data to the channel and returns the sample position at which the sequence ends
 @mustimplement channelType(daq::AbstractDAQ) # What is written to the channel
 @mustimplement AsyncBuffer(buffer::StorageBuffer, daq::AbstractDAQ) # Buffer structure that contains channel elements
-@mustimplement push!(buffer::AsyncBuffer, chunk) # Adds channel element to buffer
-@mustimplement retrieveMeasAndRef!(buffer::AsyncBuffer, daq::AbstractDAQ) # Retrieve all available measurement and reference frames from the buffer
+@mustimplement push!(buffer::AsyncBuffer, chunk) # Adds channel element to buffer, pushes complete frames to the target and returns the result of that push
+@mustimplement sinks!(buffer::AsyncBuffer, sinks::Vector{SinkBuffer}) # Collects the sinks of the target
+# Splits frames with all receive channels into the measurement and the reference channels and returns both
+retrieveMeasAndRef!(frames, daq::AbstractDAQ) = error(typeof(daq), " must implement retrieveMeasAndRef!")
 
 function asyncProducer(channel::Channel, daq::AbstractDAQ, sequence::Sequence; isControlStep=false)
   numFrames = acqNumFrames(sequence) * acqNumFrameAverages(sequence)
