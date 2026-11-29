@@ -68,9 +68,7 @@ function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
 
   channels = electricalTxChannels(sequence)
   periodicChannels = [channel for channel in channels if channel isa PeriodicElectricalChannel]
-  stepwiseChannels = [channel for channel in channels if channel isa StepwiseElectricalTxChannel]
-
-  if !isempty(stepwiseChannels)
+  if length(periodicChannels) < length(channels)
     @warn "The simple simulated DAQ can only process periodic channels. Other channels are ignored."
   end
 

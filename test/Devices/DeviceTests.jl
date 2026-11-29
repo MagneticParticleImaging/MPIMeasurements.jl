@@ -156,7 +156,7 @@
       @test MPIMeasurements.numRxChannelsMeasurement(daq) == 1
 
       # Setting up Tx and reading two frames with one measurement channel
-      @test_broken (MPIMeasurements.setupTx(daq, sequence); true)
+      @test (MPIMeasurements.setupTx(daq, sequence); true)
       @test_broken size(readData(daq, 1, 2)[1]) == (daq.rxNumSamplingPoints, 1, 1, 2)
     end
   end

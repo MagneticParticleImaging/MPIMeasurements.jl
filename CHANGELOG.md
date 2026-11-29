@@ -122,6 +122,7 @@ Other:
 - `ScannerCoords` and `RobotCoords` can be created from any vector of lengths; `RobotBasedSystemMatrixProtocol` failed in `init` because the positions of MPIFiles grids are static vectors
 - `RobotBasedSystemMatrixProtocol` with `bgMeas > 0` no longer replaces its configured `positions` by the positions including the background positions in `init`; initializing the protocol again added further background positions and treated the previous ones as foreground positions
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
+- `SimpleSimulatedDAQ`: `setup` no longer fails
 
 ## 0.6.2
 - the `calibration` (transfer function) of a DAQ channel in the Scanner.toml can be given as a table that maps frequencies to values (#115)
