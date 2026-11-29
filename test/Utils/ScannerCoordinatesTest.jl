@@ -31,6 +31,11 @@
   @test scannerPos[1] ≈ 20.0u"mm"
   @test size(scannerPos) == (3,)
 
+  # Coordinates can be created from any vector of lengths, e.g. a position of an MPIFiles grid
+  gridPos = first(MPIMeasurements.MPIFiles.RegularGridPositions([1, 1, 1], [1.0, 1.0, 1.0] .* u"mm", [1.0, 2.0, 3.0] .* u"mm"))
+  @test ScannerCoords(gridPos).data == [1.0, 2.0, 3.0] .* u"mm"
+  @test RobotCoords(gridPos).data == [1.0, 2.0, 3.0] .* u"mm"
+
   # The system is treated as a scalar in broadcasting
   @test MPIMeasurements.tryuparse.(sys) === sys
 end

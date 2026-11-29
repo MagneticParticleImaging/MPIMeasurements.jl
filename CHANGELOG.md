@@ -115,6 +115,7 @@ Other:
 - `Protocol` throws a `ProtocolConfigurationError` naming the protocol type if the type is unknown, instead of a `MethodError`
 - `fillMDFCalibration` and `saveasMDF` accept `deltaSampleSize` in any length unit (e.g. mm) and convert it to m
 - `ConsoleProtocolHandler(scannerName, protocolName)` creates the protocol for the scanner of the handler instead of creating and initializing a second scanner
+- `ScannerCoords` and `RobotCoords` can be created from any vector of lengths; `RobotBasedSystemMatrixProtocol` failed in `init` because the positions of MPIFiles grids are static vectors
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
 
 ## 0.6.2
