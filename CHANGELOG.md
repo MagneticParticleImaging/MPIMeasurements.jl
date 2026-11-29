@@ -104,6 +104,7 @@ Other:
 - `TxDAQController` DC search (`controlDC`): the search restarts from the forward calibration when the last two steps are too close together also for zero or negative DC targets, and stops with an error instead of setting non-finite voltages
 - `TxDAQController`: the slew rate of AW sequences with more than 100000 frequencies is no longer overestimated, which could reject valid control values
 - clearer error message for an invalid amplifier power supply mode in the configuration
+- `stop(motor)` without delay no longer throws a `MethodError`
 - `ProtocolException` (and thus `CancelException` and `IllegalStateException`) are now a subtype of `Exception`
 - `WAVEFORM_ARBITRARY` is now exported for consistency
 - if switching on a device fails at the start of a measurement, the amplifiers and the AC power are switched off again and temperature control and robots are re-enabled
@@ -125,7 +126,7 @@ Other:
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
 - `SimpleSimulatedDAQ`: `setup` and `readData` no longer fail; the simulated voltages use the channel calibration at the drive-field frequency; `simulateLangevinInduced` no longer throws a `BoundsError` for zero phase
 - `DummyDAQ`: `retrieveMeasAndRef!` returns all complete frames in the buffer instead of failing for more than one frame, and `frameAverageBufferSize` and `setTxParams(daq, amplitude, frequency)` work
-- fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`; `SimulatedTemperatureSensor` implements the `TemperatureSensor` interface and is marked as present by `init`; `SimulatedDisplay` stores the backlight state, prints its content with `showChanges` and can be loaded from a scanner configuration; `SimulatedDCSource` implements `enable`, `disable` and `output` and can be loaded from a scanner configuration
+- fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`; `SimulatedTemperatureSensor` implements the `TemperatureSensor` interface and is marked as present by `init`; `SimulatedDisplay` stores the backlight state, prints its content with `showChanges` and can be loaded from a scanner configuration; `SimulatedDCSource` implements `enable`, `disable` and `output` and can be loaded from a scanner configuration; `SimulatedMotor` and `SimulatedStepperMotor` implement the `Motor` interface
 
 ## 0.6.2
 - the `calibration` (transfer function) of a DAQ channel in the Scanner.toml can be given as a table that maps frequencies to values (#115)

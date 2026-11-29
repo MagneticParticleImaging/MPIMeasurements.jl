@@ -198,9 +198,9 @@
   function deviceTest(motor::Motor)
     @testset "$(string(typeof(motor)))" begin
       # A motor implements direction, drive, stop and emergencyBreak; `stop` has a default delay
-      @test_broken (drive(motor, MOTOR_BACKWARD); direction(motor) == MOTOR_BACKWARD)
-      @test_broken (stop(motor); direction(motor) == MOTOR_STILL)
-      @test_broken (emergencyBreak(motor); direction(motor) == MOTOR_STILL)
+      @test (drive(motor, MOTOR_BACKWARD); direction(motor) == MOTOR_BACKWARD)
+      @test (stop(motor); direction(motor) == MOTOR_STILL)
+      @test (emergencyBreak(motor); direction(motor) == MOTOR_STILL)
     end
   end
 
