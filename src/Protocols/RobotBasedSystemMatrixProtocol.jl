@@ -121,8 +121,7 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
     bgPos = toScannerCoords(robot, bgRobotPos).data
     positions = BreakpointGridPositions(cartGrid, bgIdx, bgPos)
   end
-  protocol.params.positions = positions
-  measIsBGPos = isa(protocol.params.positions,BreakpointGridPositions) ? MPIFiles.getmask(protocol.params.positions) : zeros(Bool,length(protocol.params.positions))
+  measIsBGPos = isa(positions,BreakpointGridPositions) ? MPIFiles.getmask(positions) : zeros(Bool,length(positions))
   numBGPos = sum(measIsBGPos)
   numFGPos = length(measIsBGPos) - numBGPos
   numTotalFrames = numFGPos*protocol.params.fgFrames + protocol.params.bgFrames*numBGPos
@@ -140,7 +139,7 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
   protocol.systemMeasState.posToIdx = posToIdx
   protocol.systemMeasState.measIsBGFrame = measIsBGFrame
   protocol.systemMeasState.currPos = 1
-  protocol.systemMeasState.positions = protocol.params.positions # TODO remove redundancy
+  protocol.systemMeasState.positions = positions
 
   if !checkPositions(protocol)
     throw(IllegalStateException("Protocol has illegal positions"))
@@ -182,10 +181,10 @@ function checkPositions(protocol::RobotBasedSystemMatrixProtocol)
   if hasDependency(rob, AbstractCollisionModule)
     cms = dependencies(rob, AbstractCollisionModule)
     for cm in cms
-      valid &= all(checkCoords(cm, protocol.params.positions))
+      valid &= all(checkCoords(cm, protocol.systemMeasState.positions))
     end
   end
-  for pos in protocol.params.positions
+  for pos in protocol.systemMeasState.positions
     valid &= checkAxisRange(rob, toRobotCoords(rob, ScannerCoords(pos)))
   end
   return valid

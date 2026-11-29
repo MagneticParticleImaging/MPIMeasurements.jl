@@ -9,4 +9,10 @@
   init(protocol)
   @test protocol.systemMeasState.measIsBGPos == [true, false, false, true]
   @test size(protocol.systemMeasState.signals, 4) == 4
+
+  # The background positions are added to the measured positions, not to the configured ones,
+  # so that the protocol can be initialized again
+  @test protocol.params.positions === positions
+  init(protocol)
+  @test protocol.systemMeasState.measIsBGPos == [true, false, false, true]
 end
