@@ -1,5 +1,5 @@
-SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenceBuffer::Nothing = nothing) = SequenceMeasState(daq, sequence, StorageBuffer[])
-function SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenceBuffer::Vector{StorageBuffer})
+SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, sequenceBuffer::Nothing = nothing) = SequenceMeasState(daq, sequence, StorageBuffer[])
+function SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, sequenceBuffer::Vector{StorageBuffer})
   numFrames = acqNumFrames(sequence.targetSequence)
   numPeriods = acqNumPeriodsPerFrame(sequence.targetSequence)
   bufferShape = controlMatrixShape(sequence)
@@ -7,12 +7,12 @@ function SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenc
   frameAvgs = acqNumFrameAverages(sequence.targetSequence)
   if frameAvgs > 1
      samples = rxNumSamplesPerPeriod(sequence.targetSequence)
-     buffer = AverageBuffer(buffer, samples, length(daq.refChanIDs), numPeriods, frameAvgs)
+     buffer = AverageBuffer(buffer, samples, numRxChannelsReference(daq), numPeriods, frameAvgs)
    end
   return SequenceMeasState(daq, sequence.targetSequence, push!(sequenceBuffer, buffer))
 end
 SequenceMeasState(protocol::Protocol, x, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing) = SequenceMeasState(getDAQ(scanner(protocol)), x, sequenceBuffer)
-function SequenceMeasState(daq::RedPitayaDAQ, sequence::Sequence, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing)
+function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing)
   numFrames = acqNumFrames(sequence)
 
   # Prepare buffering structures
