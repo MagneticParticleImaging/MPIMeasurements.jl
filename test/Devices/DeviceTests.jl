@@ -167,7 +167,7 @@
   function deviceTest(source::DCSource)
     @testset "$(string(typeof(source)))" begin
       # A DC source implements enable, output and disable
-      @test_broken (enable(source); output(source, 1.0u"V"); disable(source); true)
+      @test (enable(source); output(source, 1.0u"V"); disable(source); true)
     end
   end
 
