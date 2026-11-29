@@ -391,5 +391,4 @@ function asyncProducer(channel::Channel, daq::AbstractDAQ, sequence::Sequence; i
 end
 
 include("RedPitayaDAQ.jl")
-include("DummyDAQ.jl")
 include("SimpleSimulatedDAQ.jl")

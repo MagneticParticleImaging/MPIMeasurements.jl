@@ -81,6 +81,7 @@ TxDAQController and DAQ:
 - `applyForwardCalibration!` for arbitrary waveform components: the phase of the base-frequency calibration is removed from the n-th harmonic as n·φ (in 0.6 it was 2π·n·φ)
 - `scaledValues(::ArbitraryElectricalComponent)`: a positive `phase` shifts the waveform to earlier times, as for `sin(ωt + φ)`; in 0.6 it was shifted in the opposite direction
 - `setTxParams(::RedPitayaDAQ, offsets, amplitudes, phases, awg=nothing)` takes the channel offsets as first argument after the DAQ; the offsets are set together with amplitudes and phases in `prepareTx` instead of in `setupTx`
+- removed the `DummyDAQ`; use the `SimpleSimulatedDAQ` (see `config/SimpleSimulatedScanner`) for a DAQ without hardware
 - `setTxParamsAmplitudes`, `setTxParamsPhases` and `setTxParamsFrequencies` of the `RedPitayaDAQ` take a `ScpiBatch` as second argument and only add commands to it; they no longer send on their own and do not check voltage limits
 
 Other:
@@ -126,7 +127,6 @@ Other:
 - `RobotBasedSystemMatrixProtocol` with `bgMeas > 0` no longer replaces its configured `positions` by the positions including the background positions in `init`; initializing the protocol again added further background positions and treated the previous ones as foreground positions
 - loading a sequence checks that a vector `speed` of a `StepwiseMechanicalTranslationChannel` has one entry per step and that a non-empty `enable` of a `StepwiseElectricalChannel` has one entry per value
 - `SimpleSimulatedDAQ`: `setup` and `readData` no longer fail; the simulated voltages use the channel calibration at the drive-field frequency; `simulateLangevinInduced` no longer throws a `BoundsError` for zero phase
-- `DummyDAQ`: `retrieveMeasAndRef!` returns all complete frames in the buffer instead of failing for more than one frame, and `frameAverageBufferSize` and `setTxParams(daq, amplitude, frequency)` work
 - fixes in the simulated devices: changing the current coil temperature of the `SimulationController` no longer changes its `initialCoilTemperatures`; `SimulatedTemperatureSensor` implements the `TemperatureSensor` interface and is marked as present by `init`; `SimulatedDisplay` stores the backlight state, prints its content with `showChanges` and can be loaded from a scanner configuration; `SimulatedDCSource` implements `enable`, `disable` and `output` and can be loaded from a scanner configuration; `SimulatedMotor` and `SimulatedStepperMotor` implement the `Motor` interface, and `SimulatedStepperMotor` is a `StepperMotor`; `DummySurveillanceUnit` implements `enableHeating` and `disableHeating`
 
 ## 0.6.2

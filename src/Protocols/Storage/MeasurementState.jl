@@ -91,6 +91,3 @@ function measIsBGFrame(meas::ProtocolMeasState, fgFrames, bgFrames)
   end
   return isBGFrames
 end
-#### Scanner Measurement Functions ####
-####  Async version  ####
-SequenceMeasState() = SequenceMeasState(0, 1, nothing, nothing, nothing, DummyAsyncBuffer(nothing), zeros(Float64,0,0,0,0), nothing, nothing, RegularAsyncMeas())
