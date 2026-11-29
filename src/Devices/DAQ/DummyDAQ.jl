@@ -122,7 +122,7 @@ end
 
 function frameAverageBufferSize(daq::DummyDAQ, frameAverages)
     # 1 Rx channel and 1 period per frame
-    return daq.params.rxNumSamplingPoints, 1, 1, frameAverages
+    return daq.params.samplesPerPeriod, 1, 1, frameAverages
 end
 
 function push!(buffer::DummyAsyncBuffer, chunk)
