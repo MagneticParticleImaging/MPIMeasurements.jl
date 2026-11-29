@@ -4,7 +4,7 @@
     init(disp)
     @test MPIMeasurements.isPresent(disp)
     # The device struct needs a `configFile` field to be loaded from a scanner configuration
-    @test_broken isnothing(MPIMeasurements.validateDeviceStruct(SimulatedDisplay))
+    @test isnothing(MPIMeasurements.validateDeviceStruct(SimulatedDisplay))
     deviceTest(disp)
   end
 end

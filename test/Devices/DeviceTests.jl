@@ -182,13 +182,13 @@
       @test hasBacklight(disp)
       # `setBacklight` stores the state in the display
       backlightOn(disp)
-      @test_broken disp.backlightState
+      @test disp.backlightState
       backlightOff(disp)
       @test !disp.backlightState
 
       # With `showChanges`, writing a line also prints the display content
       disp.showChanges = true
-      @test_broken redirect_stdout(devnull) do
+      @test redirect_stdout(devnull) do
         writeLine(disp, 1, 1, "x")
         true
       end
