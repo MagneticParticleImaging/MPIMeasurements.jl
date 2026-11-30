@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Protocol helpers
+- the new function `protocolOffsetChannels(sequence)` returns all
+  `ProtocolOffsetElectricalChannel`s of a sequence.
+- the new function `waitForFinishAcknowledgement(protocol)` notifies the user that a protocol
+  is finished and waits for the acknowledgement. The protocols of MPIMeasurements use it; the
+  MPI, MPS, mechanical MPI, and MPI force protocols no longer keep a CPU core busy while
+  waiting.
+
 ### `dfPeriodsPerOffset` moved from the protocols to the sequence
 - `ProtocolOffsetElectricalChannel` has a new field `dfPeriodsPerOffset` that sets the number of
   drive-field periods measured per offset. It is read from the sequence TOML with the optional

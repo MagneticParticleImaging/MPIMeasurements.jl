@@ -132,12 +132,7 @@ function _execute(protocol::RobotMPIMeasurementProtocol)
 
   performMeasurement(protocol)
 
-  put!(protocol.biChannel, FinishedNotificationEvent())
-  while !(protocol.finishAcknowledged)
-    handleEvents(protocol) 
-    protocol.cancelled && throw(CancelException())
-    sleep(0.05)
-  end
+  waitForFinishAcknowledgement(protocol)
 
   @info "Protocol finished."
   close(protocol.biChannel)

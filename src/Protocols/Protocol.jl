@@ -335,6 +335,24 @@ function handleEvents(protocol::Protocol)
   end
 end
 
+"""
+    waitForFinishAcknowledgement(protocol::Protocol)
+
+Notify the user that `protocol` is finished and handle events until the user acknowledges it.
+Throws a `CancelException` if the protocol is cancelled before. Expects the protocol to have the
+fields `finishAcknowledged` and `cancelled`, set by its handlers of `FinishedAckEvent` and
+`CancelEvent`.
+"""
+function waitForFinishAcknowledgement(protocol::Protocol)
+  put!(protocol.biChannel, FinishedNotificationEvent())
+  while !protocol.finishAcknowledged
+    handleEvents(protocol)
+    protocol.cancelled && throw(CancelException())
+    sleep(0.01)
+  end
+  return nothing
+end
+
 # Traits
 abstract type ProtocolInteractivity end
 struct NonInteractive <: ProtocolInteractivity end

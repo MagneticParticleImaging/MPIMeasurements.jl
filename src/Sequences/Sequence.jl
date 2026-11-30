@@ -219,6 +219,10 @@ mechanicalTxChannels(sequence::Sequence)::Vector{MechanicalTxChannel} = [channel
 periodicElectricalTxChannels(sequence::Sequence)::Vector{PeriodicElectricalChannel} = [channel for field in fields(sequence) for channel in periodicElectricalTxChannels(field)]
 acyclicElectricalTxChannels(sequence::Sequence)::Vector{AcyclicElectricalTxChannel} = [channel for field in fields(sequence) for channel in acyclicElectricalTxChannels(field)]
 
+export protocolOffsetChannels
+"All `ProtocolOffsetElectricalChannel`s of `sequence`, in the order of its fields."
+protocolOffsetChannels(sequence::Sequence)::Vector{ProtocolOffsetElectricalChannel} = [channel for field in fields(sequence) for channel in channels(field, ProtocolOffsetElectricalChannel)]
+
 export continuousElectricalTxChannels
 continuousElectricalTxChannels(sequence::Sequence) = [channel for channel in electricalTxChannels(sequence) if isContinuous(channel)]
 
@@ -357,7 +361,7 @@ since the value is meaningless without one, and if the channels define different
 a single sequence can only measure one number of periods per offset.
 """
 function dfPeriodsPerOffset(sequence::Sequence)
-  channels_ = [channel for field in fields(sequence) for channel in channels(field, ProtocolOffsetElectricalChannel)]
+  channels_ = protocolOffsetChannels(sequence)
   isempty(channels_) && throw(SequenceConfigurationError("`dfPeriodsPerOffset` is only defined for sequences with a `ProtocolOffsetElectricalChannel`, but sequence `$(name(sequence))` has none."))
   defined = [channel for channel in channels_ if channel.dfPeriodsPerOffset !== nothing]
   isempty(defined) && return 50

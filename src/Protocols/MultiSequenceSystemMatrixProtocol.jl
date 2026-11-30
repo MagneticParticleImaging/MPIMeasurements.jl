@@ -245,12 +245,7 @@ function _execute(protocol::MultiSequenceSystemMatrixProtocol)
   end
 
 
-  put!(protocol.biChannel, FinishedNotificationEvent())
-  while !(protocol.finishAcknowledged)
-    handleEvents(protocol)
-    protocol.cancelled && throw(CancelException())
-    sleep(0.01)
-  end
+  waitForFinishAcknowledgement(protocol)
 
   @info "Protocol finished."
   close(protocol.biChannel)
