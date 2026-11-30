@@ -113,12 +113,7 @@ function _execute(protocol::MechanicalMPIMeasurementProtocol)
 
   performMeasurement(protocol)
 
-  put!(protocol.biChannel, FinishedNotificationEvent())
-
-  while !(protocol.finishAcknowledged)
-    handleEvents(protocol)
-    protocol.cancelled && throw(CancelException())
-  end
+  waitForFinishAcknowledgement(protocol)
 
   @info "Protocol finished."
   close(protocol.biChannel)

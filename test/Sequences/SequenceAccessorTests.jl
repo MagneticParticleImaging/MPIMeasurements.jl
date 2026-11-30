@@ -139,6 +139,16 @@
       @test MPIMeasurements.dfPeriodsPerOffset(seq) == 50
     end
 
+    @testset "Protocol offset channels" begin
+      @test isempty(protocolOffsetChannels(loadSeq()))
+      seq = sequenceFromTOML(sequenceFixture("SpecialChannelsSequence.toml"))
+      @test id.(protocolOffsetChannels(seq)) == ["sweep"]
+      push!(seq["offsets"], ProtocolOffsetElectricalChannel(id = "sweep2", offsetStart = 0.0u"T",
+        offsetStop = 0.001u"T", numOffsets = 2))
+      @test protocolOffsetChannels(seq) isa Vector{ProtocolOffsetElectricalChannel}
+      @test id.(protocolOffsetChannels(seq)) == ["sweep", "sweep2"]
+    end
+
     @testset "Setters" begin
       seq = loadSeq()
       chanx = seq["df"]["chanx"]
