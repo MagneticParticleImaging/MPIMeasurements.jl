@@ -249,6 +249,7 @@ function _execute(protocol::MultiSequenceSystemMatrixProtocol)
   while !(protocol.finishAcknowledged)
     handleEvents(protocol)
     protocol.cancelled && throw(CancelException())
+    sleep(0.01)
   end
 
   @info "Protocol finished."
@@ -407,20 +408,18 @@ function store(protocol::MultiSequenceSystemMatrixProtocol, index)
   params["measIsBGFrame"] = sysObj.measIsBGFrame
   #params["temperatures"] = vec(sysObj.temperatures)
 
-  filename = file(protocol, "meta.toml")
-  filename_backup = file(protocol, "meta.toml.backup")
-  if isfile(filename)
-    mv(filename, filename_backup, force=true)
-  end
-
-  open(filename, "w") do f
-    TOML.print(f, params)
-  end
-
+  # The signals reach the disk before `meta.toml` marks their position as measured
   Mmap.sync!(sysObj.signals)
   #Mmap.sync!(sysObj.drivefield)
   #Mmap.sync!(sysObj.applied)
-  rm(filename_backup, force=true)
+
+  # Write to a temporary file and rename it, so that `meta.toml` is always complete
+  filename = file(protocol, "meta.toml")
+  filename_tmp = file(protocol, "meta.toml.tmp")
+  open(filename_tmp, "w") do f
+    TOML.print(f, params)
+  end
+  mv(filename_tmp, filename, force=true)
   return
 end
 
@@ -535,6 +534,7 @@ function handleEvent(protocol::MultiSequenceSystemMatrixProtocol, event::DataQue
     data = copy(sysObj.signals[:, :, :, startIdx:startIdx])
   else
     put!(protocol.biChannel, UnknownDataQueryEvent(event))
+    return
   end
   mdf = prepareAsMDF(data, protocol.scanner, protocol.params.sequences[1])
   put!(protocol.biChannel, DataAnswerEvent(mdf, event))
@@ -564,7 +564,7 @@ function handleEvent(protocol::MultiSequenceSystemMatrixProtocol, event::Dataset
       applied = protocol.systemMeasState.applied
     end
     filename = saveasMDF(store, scanner, protocol.params.sequences[1], data, positions, isBackgroundFrame, mdf; storeAsSystemMatrix=protocol.params.saveInCalibFolder, temperatures=temperatures, drivefield=drivefield, applied=applied)
-    @show filename
+    @info "The system matrix was saved at `$filename`."
     put!(protocol.biChannel, StorageSuccessEvent(filename))
   end
 end
