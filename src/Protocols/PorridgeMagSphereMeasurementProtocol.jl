@@ -371,7 +371,7 @@ function performMagSphereMeasurement(protocol::PorridgeMagSphereMeasurementProto
       @info "Configuring MagSphere sequence chunk" first_frame=(chunkStartFrame + 1) last_frame=chunkEndFrame steps=length(first(acyclicElectricalTxChannels(runSequence)).values)
       setup(daq, runSequence)
       discardUntriggeredFrames!(cam)
-      protocol.uploadEnd = uploadEnd
+      protocol.uploadEnd = chunkEndFrame
       protocol.gridTime_us = NaN   # the first frame after (re)starting begins a new trigger grid
       startTx(daq)
       finish = getTiming(daq).finish
