@@ -5,7 +5,7 @@
 #
 #   julia --project=. RunSequences.jl                       all trajectories
 #   julia --project=. RunSequences.jl line_x circle_yz_20mm  a selection, in this order
-#   julia --project=. RunSequences.jl --dry                  only print the plan
+#   julia --project=. RunSequences.jl --dry                  print the plan and build the sequences, no hardware
 #
 # Each trajectory is its own measurement: 20 s background, single-coil check (each coil
 # alone at 0.95·30 A for 1 s), every point held for 1 s, 20 s background. The trigger runs
@@ -55,7 +55,7 @@ end
 
 # One frame = two sequence steps: trigger HIGH (rising edge, one MagSphere frame), then LOW,
 # with the coil currents held over both. Same channels as GenerateDataMagSphere.jl.
-function build_sequence(scanner, currents, name)
+function build_sequence(scannerName, currents, name)
     baseFreq = 125.0u"MHz"
     n = length(currents[1])
     trigger = zeros(2n)
@@ -77,7 +77,7 @@ function build_sequence(scanner, currents, name)
     return Sequence(
         general = GeneralSettings(name = "FieldControl_$name",
             description = "FieldControl trajectory $name, triggerRate=$(TRIGGER_RATE_HZ)Hz, holdTime=$(HOLD_TIME_S)s, background=$(BACKGROUND_S)s, coilCheck=$COIL_CHECK",
-            targetScanner = MPIMeasurements.name(scanner), baseFrequency = baseFreq),
+            targetScanner = scannerName, baseFrequency = baseFreq),
         fields = [field("Trigger", triggerChannel), field("cage1", cage1), field("cage2", cage2)],
         acquisition = AcquisitionSettings(channels = [RxChannel("rx1")], bandwidth = 0.9765625u"MHz",
             numPeriodsPerFrame = 1, numFrames = 1, numAverages = 1, numFrameAverages = 1))
@@ -102,7 +102,7 @@ end
 function run_trajectory(scanner, name, table, outdir)
     currents, labels = frames(name, table)
     protocol = Protocol("PorridgeMagSphereMeasurement", scanner)
-    protocol.params.sequence = build_sequence(scanner, currents, name)
+    protocol.params.sequence = build_sequence(MPIMeasurements.name(scanner), currents, name)
     init(protocol)
     println("\n[$name] $(length(labels)) frames, about $(round(length(labels) / TRIGGER_RATE_HZ / 60, digits = 1)) min")
     channel = execute(protocol, 3)
@@ -176,12 +176,13 @@ function main(args)
 
     println("FieldControl trajectories at $(TRIGGER_RATE_HZ) Hz, $(HOLD_TIME_S) s per point:")
     for name in names
-        _, labels = frames(name, tables[name])
+        currents, labels = frames(name, tables[name])
+        "--dry" in args && build_sequence("PorridgeMagSphere", currents, name)   # checks the sequence setup
         total = maximum(sum(abs, tables[name][k, 4:21]) for k in axes(tables[name], 1))
         println("  $(rpad(name, 15)) $(size(tables[name], 1)) points, $(length(labels)) frames, " *
                 "$(round(length(labels) / TRIGGER_RATE_HZ / 60, digits = 1)) min, max total $(round(total, digits = 1)) A")
     end
-    "--dry" in args && return
+    "--dry" in args && return println("All sequences built; nothing was sent to the hardware.")
 
     Base.exit_on_sigint(false)
     scanner = MPIScanner("PorridgeMagSphere", robust = true)
