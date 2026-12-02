@@ -44,11 +44,12 @@ end
     return protocol
   end
 
-  # Interrupts the measurement after two positions
+  # Interrupts the measurement after two positions. The first positions include compiling the
+  # protocol, which takes about 40 s on Julia 1.10 when this test item runs alone.
   function testCancel()
     protocol = newProtocol()
     withExecution(simulatedScanner, protocol) do user
-      @test timedwait(() -> protocol.systemMeasState.currPos > 2, 30.0) == :ok
+      @test timedwait(() -> protocol.systemMeasState.currPos > 2, 120.0) == :ok
       @test request(user, CancelEvent()) == OperationSuccessfulEvent(CancelEvent())
       @test executionEnded(protocol)
     end
@@ -108,7 +109,7 @@ end
     @testset "Resume" testResume()
   finally
     # Memory-mapped files cannot be removed on Windows before the arrays are finalized
-    GC.gc()
+    collectMappedArrays()
     rm(protocolDir, recursive = true, force = true)
   end
   close(simulatedScanner)

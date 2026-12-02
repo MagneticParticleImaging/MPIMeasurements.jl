@@ -269,7 +269,7 @@ function prepareDAQ(protocol::RobotBasedSystemMatrixProtocol)
       drivefield = zeros(ComplexF64, bufferShape[1], bufferShape[2], size(calib.signals, 3), size(calib.signals, 4))
       calib.drivefield = mmap!(protocol, "observedField.bin", drivefield)
       applied = zeros(ComplexF64, bufferShape[1], bufferShape[2], size(calib.signals, 3), size(calib.signals, 4))
-      calib.applied = mmap!(protocol, "appliedFiled.bin", applied)
+      calib.applied = mmap!(protocol, "appliedField.bin", applied)
     end
     sequence = protocol.contSequence
   end
@@ -418,8 +418,10 @@ function store(protocol::RobotBasedSystemMatrixProtocol, index)
   end
 
   Mmap.sync!(sysObj.signals)
-  Mmap.sync!(sysObj.drivefield)
-  Mmap.sync!(sysObj.applied)
+  # Without `controlTx` the drive field arrays are empty and not memory-mapped;
+  # `Mmap.sync!` on an unmapped array can block on Windows.
+  isempty(sysObj.drivefield) || Mmap.sync!(sysObj.drivefield)
+  isempty(sysObj.applied) || Mmap.sync!(sysObj.applied)
   return
 end
 

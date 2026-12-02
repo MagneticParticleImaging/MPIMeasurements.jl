@@ -120,7 +120,7 @@
       @testset "Matching parameters" testMatching(protocolNames[7])
     finally
       # Memory-mapped files cannot be removed on Windows before the arrays are finalized
-      GC.gc()
+      collectMappedArrays()
       removeProtocolDirs()
     end
 
@@ -231,7 +231,7 @@
         @testset "Cancel" testCancelMeasurement()
         @testset "Resume" testResumeMeasurement()
       finally
-        GC.gc()
+        collectMappedArrays()
         rm(protocolDir, recursive = true, force = true)
       end
     end

@@ -27,6 +27,15 @@
     return timedwait(() -> !isnothing(protocol.executeTask) && istaskdone(protocol.executeTask), timeout) == :ok
   end
 
+  # Finalizes the memory-mapped arrays of finished protocols, so that their files can be removed
+  # on Windows. An idle thread keeps its last task (e.g. the execution task of a protocol)
+  # reachable for the garbage collector until it runs another task, so every thread runs an
+  # empty task first.
+  function collectMappedArrays()
+    foreach(wait, [MPIMeasurements.ThreadPools.@tspawnat tid nothing for tid in 1:Threads.nthreads()])
+    GC.gc()
+  end
+
   # Executes the protocol and calls `f` with the channel to the protocol. A protocol that is
   # still running afterwards, e.g. after a failed test, is cancelled: waiting for events, some
   # protocols keep their thread busy and would block the following protocols.
