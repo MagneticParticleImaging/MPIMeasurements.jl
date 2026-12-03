@@ -56,7 +56,8 @@ end
 
       # The frames pass the asynchronous buffer, the frame splitter and the frame averaging
       measState = MPIMeasurements.SequenceMeasState(daq, sequence)
-      @test measState.sequenceBuffer isa MPIMeasurements.AsyncBuffer
+      @test measState.sequenceBuffer isa MPIMeasurements.DeviceUpdateBuffer
+      @test measState.sequenceBuffer.target isa MPIMeasurements.AsyncBuffer
       foreach(frame -> push!(measState.sequenceBuffer, frame), frames)
       data = MPIMeasurements.read(MPIMeasurements.sink(measState.sequenceBuffer, MPIMeasurements.MeasurementBuffer))
       @test size(data) == (625, 1, 2, 3)

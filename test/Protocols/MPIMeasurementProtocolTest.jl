@@ -56,6 +56,10 @@
       @test !all(iszero, data)
       @test MF.measIsBackgroundFrame(file) == [true, true, false, false, false]
       @test MF.acqNumFrames(file) == 5
+      # The temperatures of every stored frame reach the TemperatureBuffer
+      temperatures = MPIMeasurements.read(protocol.protocolMeasState, MPIMeasurements.TemperatureBuffer)
+      @test size(temperatures, 2) == 5
+      @test all(!iszero, temperatures)
 
       put!(user, FinishedAckEvent())
       @test executionEnded(protocol)
@@ -83,9 +87,9 @@
       @test executionEnded(protocol)
     end
 
-    # Cancel during the measurement
+    # Cancel during the measurement, which lasts about 2 s
     setDAQParams!(daq; frameDelay = 0.05u"s")
-    protocol = newProtocol(measureBackground = false)
+    protocol = newProtocol(measureBackground = false, fgFrames = 20)
     withExecution(simulatedScanner, protocol) do user
       @test timedwait(() -> protocol.measuring, 30.0) == :ok
       @test request(user, CancelEvent()) == OperationSuccessfulEvent(CancelEvent())

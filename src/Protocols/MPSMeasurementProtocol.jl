@@ -174,8 +174,7 @@ function performMeasurement(protocol::MPSMeasurementProtocol)
     @debug "Taking background measurement."
     measurement(protocol)
     protocol.bgMeas = read(sink(protocol.seqMeasState.sequenceBuffer, MeasurementBuffer))
-    deviceBuffers = protocol.seqMeasState.deviceBuffers
-    push!(protocol.protocolMeasState, vcat(sinks(protocol.seqMeasState.sequenceBuffer), isnothing(deviceBuffers) ? SinkBuffer[] : deviceBuffers), isBGMeas = true)
+    push!(protocol.protocolMeasState, sinks(protocol.seqMeasState.sequenceBuffer), isBGMeas = true)
     if askChoices(protocol, "Press continue when foreground measurement can be taken", ["Cancel", "Continue"]) == 1
       throw(CancelException())
     end
@@ -187,8 +186,7 @@ function performMeasurement(protocol::MPSMeasurementProtocol)
   @debug "Starting foreground measurement."
   protocol.unit = "Offsets"
   measurement(protocol)
-  deviceBuffers = protocol.seqMeasState.deviceBuffers
-  push!(protocol.protocolMeasState, vcat(sinks(protocol.seqMeasState.sequenceBuffer), isnothing(deviceBuffers) ? SinkBuffer[] : deviceBuffers), isBGMeas = false)
+  push!(protocol.protocolMeasState, sinks(protocol.seqMeasState.sequenceBuffer), isBGMeas = false)
 end
 
 function measurement(protocol::MPSMeasurementProtocol)
@@ -288,7 +286,7 @@ function SequenceMeasState(protocol::MPSMeasurementProtocol)
     push!(deviceBuffer, TemperatureBuffer(getTemperatureSensor(scanner(protocol)), numFrames))
   end
 
-  return sequence, SequenceMeasState(numFrames, channel, nothing, nothing, AsyncBuffer(buffer, daq), deviceBuffer, asyncMeasType(protocol.sequence))
+  return sequence, SequenceMeasState(numFrames, channel, nothing, nothing, DeviceUpdateBuffer(AsyncBuffer(buffer, daq), deviceBuffer), asyncMeasType(protocol.sequence))
 end
 
 mutable struct MPSBuffer <: IntermediateBuffer

@@ -348,7 +348,7 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
   stopIdx = startIdx + numFrames - 1
 
   # Prepare Buffer
-  deviceBuffer = StorageBuffer[]
+  deviceBuffer = DeviceBuffer[]
   if protocol.params.saveTemperatureData
     tempSensor = getTemperatureSensor(protocol.scanner)
     push!(deviceBuffer, TemperatureBuffer(view(calib.temperatures, :, startIdx:stopIdx), tempSensor))
@@ -373,8 +373,8 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
     #push!(deviceBuffer, controlBuffer)
   end
 
-  sequenceBuffer = AsyncBuffer(FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = refBuffers), daq)
-  asyncConsumer(channel, sequenceBuffer, deviceBuffer)
+  sequenceBuffer = DeviceUpdateBuffer(AsyncBuffer(FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = refBuffers), daq), deviceBuffer)
+  drain!(sequenceBuffer, channel)
 
   calib.measIsBGFrame[ startIdx:stopIdx ] .= calib.measIsBGPos[index]
 

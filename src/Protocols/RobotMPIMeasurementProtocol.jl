@@ -152,8 +152,7 @@ function performMeasurement(protocol::RobotMPIMeasurementProtocol)
     protocol.unit = "BG Frames"
     measurement(protocol)
     protocol.bgMeas = read(sink(protocol.seqMeasState.sequenceBuffer, MeasurementBuffer))
-    deviceBuffers = protocol.seqMeasState.deviceBuffers
-    push!(protocol.protocolMeasState, vcat(sinks(protocol.seqMeasState.sequenceBuffer), isnothing(deviceBuffers) ? SinkBuffer[] : deviceBuffers), isBGMeas = true)
+    push!(protocol.protocolMeasState, sinks(protocol.seqMeasState.sequenceBuffer), isBGMeas = true)
     protocol.bgMeas = read(sink(protocol.seqMeasState.sequenceBuffer, MeasurementBuffer))
     if askChoices(protocol, "Press continue when foreground measurement can be taken. Continue will result in the robot moving!", ["Cancel", "Continue"]) == 1
       throw(CancelException())
@@ -167,8 +166,7 @@ function performMeasurement(protocol::RobotMPIMeasurementProtocol)
   acqNumFrames(protocol.params.sequence, protocol.params.fgFrames)
   protocol.unit = "Frames"
   measurement(protocol)
-  deviceBuffers = protocol.seqMeasState.deviceBuffers
-  push!(protocol.protocolMeasState, vcat(sinks(protocol.seqMeasState.sequenceBuffer), isnothing(deviceBuffers) ? SinkBuffer[] : deviceBuffers), isBGMeas = false)
+  push!(protocol.protocolMeasState, sinks(protocol.seqMeasState.sequenceBuffer), isBGMeas = false)
 end
 
 function measurement(protocol::RobotMPIMeasurementProtocol)
@@ -224,14 +222,13 @@ function asyncMeasurement(protocol::RobotMPIMeasurementProtocol)
     push!(deviceBuffer, TxDAQControllerBuffer(protocol.txCont, sequence))
   end
   setup(daq, sequence)
-  protocol.seqMeasState = SequenceMeasState(daq, sequence)
   if protocol.params.saveTemperatureData
     push!(deviceBuffer, TemperatureBuffer(getTemperatureSensor(scanner_), acqNumFrames(protocol.params.sequence)))
   end
-  protocol.seqMeasState.deviceBuffers = deviceBuffer
+  protocol.seqMeasState = SequenceMeasState(daq, sequence; deviceBuffers = deviceBuffer)
   protocol.seqMeasState.producer = @tspawnat scanner_.generalParams.producerThreadID asyncProducer(protocol.seqMeasState.channel, protocol, sequence)
   bind(protocol.seqMeasState.channel, protocol.seqMeasState.producer)
-  protocol.seqMeasState.consumer = @tspawnat scanner_.generalParams.consumerThreadID asyncConsumer(protocol.seqMeasState.channel, protocol.seqMeasState)
+  protocol.seqMeasState.consumer = @tspawnat scanner_.generalParams.consumerThreadID asyncConsumer(protocol.seqMeasState)
   return protocol.seqMeasState
 end
 

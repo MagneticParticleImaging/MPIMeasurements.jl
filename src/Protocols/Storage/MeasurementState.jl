@@ -37,7 +37,6 @@ mutable struct SequenceMeasState <: MeasurementState
   producer::Union{Task,Nothing}
   consumer::Union{Task, Nothing}
   sequenceBuffer::StorageBuffer
-  deviceBuffers::Union{Vector{DeviceBuffer}, Nothing}
   type::AsyncMeasTyp
 end
 

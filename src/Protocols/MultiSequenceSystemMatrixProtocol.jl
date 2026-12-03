@@ -378,8 +378,8 @@ function asyncConsumer(channel::Channel, protocol::MultiSequenceSystemMatrixProt
   #  push!(deviceBuffer, TxDAQControllerBuffer(1, view(calib.applied, :, :, :, startIdx:stopIdx), protocol.txCont))
   #end
 
-  sequenceBuffer = AsyncBuffer(FrameSplitterBuffer(daq; meas = sinks), daq)
-  asyncConsumer(channel, sequenceBuffer, deviceBuffer)
+  sequenceBuffer = DeviceUpdateBuffer(AsyncBuffer(FrameSplitterBuffer(daq; meas = sinks), daq), deviceBuffer)
+  drain!(sequenceBuffer, channel)
 
   calib.measIsBGFrame[startIdx:stopIdx] .= calib.measIsBGPos[index]
 

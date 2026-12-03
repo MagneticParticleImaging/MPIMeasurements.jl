@@ -134,6 +134,30 @@
       @test_throws "for reference data must end in a MPIMeasurements.FieldBuffer" MPIMeasurements.FrameSplitterBuffer(daq; ref = MPIMeasurements.StorageBuffer[measBuffer])
     end
 
+    @testset "DeviceUpdateBuffer and drain!" begin
+      sensor = getTemperatureSensor(simulatedScanner)
+      frames = MPIMeasurements.FrameBuffer(1, zeros(Float32, 2, 1, 1, 4))
+      temperatures = MPIMeasurements.TemperatureBuffer(sensor, 4)
+      averaged = MPIMeasurements.AverageBuffer(frames, 2, 1, 1, 2)
+      buffer = MPIMeasurements.DeviceUpdateBuffer(averaged, MPIMeasurements.DeviceBuffer[temperatures])
+      @test MPIMeasurements.sinks(buffer) == [frames, temperatures]
+
+      # Only a completed frame range updates the device data
+      @test isnothing(push!(buffer, constantFrames([1])))
+      @test all(iszero, MPIMeasurements.read(temperatures))
+      @test push!(buffer, constantFrames([3, 5, 7])) == (start = 1, stop = 2)
+      @test all(!iszero, MPIMeasurements.read(temperatures)[:, 1:2])
+      @test all(iszero, MPIMeasurements.read(temperatures)[:, 3:4])
+
+      # drain! pushes the chunks of a channel until it is closed and empty
+      channel = Channel{Array{Float32, 4}}(4)
+      foreach(v -> put!(channel, constantFrames([v])), [9, 11, 13, 15])
+      close(channel)
+      MPIMeasurements.drain!(buffer, channel)
+      @test MPIMeasurements.read(frames)[1, 1, 1, :] == [2, 6, 10, 14]
+      @test all(!iszero, MPIMeasurements.read(temperatures))
+    end
+
     @testset "Memory-mapped FrameBuffer" begin
       # Mapped files stay open while the arrays are alive, which blocks removing them on
       # Windows, so the directory is left to the cleanup of mktempdir at exit

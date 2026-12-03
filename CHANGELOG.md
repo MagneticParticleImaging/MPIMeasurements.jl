@@ -24,6 +24,14 @@
   `retrieveMeasAndRef!`.
 - breaking: `FrameSplitterBuffer(daq; meas, ref)` takes the targets for measurement and for
   reference data separately and throws if a target ends in the wrong kind of buffer.
+- breaking: the device buffers of a measurement (temperatures, applied control values) are part
+  of the buffer chain. `DeviceUpdateBuffer(target, deviceBuffers)` updates them for every frame
+  range that `target` stores, and `sinks` of the chain includes them. `SequenceMeasState` takes
+  them with the keyword `deviceBuffers` and has no field `deviceBuffers` anymore.
+- `asyncConsumer(channel, buffer, deviceBuffers)` is replaced by `drain!(buffer, channel)`, which
+  waits on the channel instead of polling it.
+- fixes: `TemperatureBuffer` no longer throws when a chunk completes several frames at once, and
+  `RobotMPIMeasurementProtocol` starts its consumer with the correct arguments.
 
 ### Protocol helpers
 - the new function `protocolOffsetChannels(sequence)` returns all

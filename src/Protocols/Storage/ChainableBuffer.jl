@@ -174,6 +174,24 @@ function sinks!(buffer::FrameSplitterBuffer, sinks::Vector{SinkBuffer})
   return sinks
 end
 
+"""
+    DeviceUpdateBuffer(target, devices::Vector{DeviceBuffer})
+
+Outermost buffer of a chain: whenever `push!` on `target` returns a frame range `(start, stop)`,
+call `update!` on every device buffer with that range. Its sinks are those of `target` followed
+by `devices`.
+"""
+struct DeviceUpdateBuffer <: IntermediateBuffer
+  target::StorageBuffer
+  devices::Vector{DeviceBuffer}
+end
+function push!(buffer::DeviceUpdateBuffer, chunk)
+  range = push!(buffer.target, chunk)
+  isnothing(range) || foreach(device -> update!(device, range...), buffer.devices)
+  return range
+end
+sinks!(buffer::DeviceUpdateBuffer, sinks::Vector{SinkBuffer}) = append!(sinks!(buffer.target, sinks), buffer.devices)
+
 mutable struct TemperatureBuffer{A <: AbstractArray{Float32, 2}} <: DeviceBuffer
   temperatures::A
   sensor::TemperatureSensor
@@ -181,7 +199,7 @@ end
 TemperatureBuffer(sensor::TemperatureSensor, numFrames::Int64) = TemperatureBuffer(zeros(Float32, numChannels(sensor), numFrames), sensor)
 update!(buffer::TemperatureBuffer, start, stop) = insert!(buffer, getTemperatures(buffer.sensor), start, stop)
 function insert!(buffer::TemperatureBuffer, temps::Vector{Float32}, start, stop)
-  buffer.temperatures[:, start:stop] = temps
+  buffer.temperatures[:, start:stop] .= temps
 end
 insert!(buffer::TemperatureBuffer, temps::Vector{Float64}, start, stop) = insert!(buffer, convert.(Float32, temps), start, stop)
 insert!(buffer::TemperatureBuffer, temps::Vector{typeof(1.0u"°C")}, start, stop) = insert!(buffer, ustrip.(u"°C",temps), start, stop)
