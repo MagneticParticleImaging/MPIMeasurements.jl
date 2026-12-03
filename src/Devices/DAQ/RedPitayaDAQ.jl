@@ -1059,18 +1059,13 @@ function convertSamplesToFrames!(buffer::RedPitayaAsyncBuffer)
   return frames
 end
 
-function retrieveMeasAndRef!(frames::Array{Float32, 4}, daq::RedPitayaDAQ)
-  rxIds = channelIdx(daq, daq.rxChanIDs)
-  refIds = channelIdx(daq, daq.refChanIDs)
-  # Map channel index to their respective index in the view
-  if !isnothing(daq.rpv)
-    rxIds = map(x->clusterToView(daq.rpv, x), rxIds)
-    refIds = map(x->clusterToView(daq.rpv, x), refIds)
-  end
-  uMeas = frames[:,rxIds,:,:]
-  uRef = frames[:, refIds,:,:]
-  return uMeas, uRef
+# The frames contain the channels of the cluster view if there is one
+function frameChannelIndices(daq::RedPitayaDAQ, channelIDs)
+  idx = channelIdx(daq, channelIDs)
+  return isnothing(daq.rpv) ? idx : map(x -> clusterToView(daq.rpv, x), idx)
 end
+rxChannelIndicesMeasurement(daq::RedPitayaDAQ) = frameChannelIndices(daq, daq.rxChanIDs)
+rxChannelIndicesReference(daq::RedPitayaDAQ) = frameChannelIndices(daq, daq.refChanIDs)
 
 #### Tx and Rx
 function setup(daq::RedPitayaDAQ, sequence::Sequence)

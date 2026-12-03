@@ -4,6 +4,12 @@
   # Frames with a constant value per frame: frame i is filled with values[i]
   constantFrames(values, dims = (2, 1, 1); T = Float32) = cat([fill(T(v), dims..., 1) for v in values]..., dims = 4)
 
+  # Field sink that keeps the reference frames it receives
+  struct ReferenceFrames <: MPIMeasurements.FieldBuffer
+    frames::Vector{Array{Float32, 4}}
+  end
+  Base.push!(buffer::ReferenceFrames, frames) = (push!(buffer.frames, frames); nothing)
+
   @testset "Chainable buffers" begin
     @testset "FrameBuffer" begin
       seq = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
@@ -87,15 +93,45 @@
     end
 
     @testset "Sink lookup through a splitter" begin
-      # FrameSplitterBuffer needs a DAQ to split frames, but not to look up its sinks
       frames = MPIMeasurements.FrameBuffer(1, zeros(Float32, 1, 1, 1, 1))
       fields = MPIMeasurements.DriveFieldBuffer(1, zeros(ComplexF64, 1, 1, 1, 1), UnusedControlSequence())
       daq = getDAQ(simulatedScanner)
-      splitter = MPIMeasurements.FrameSplitterBuffer(daq, MPIMeasurements.StorageBuffer[frames, fields])
+      splitter = MPIMeasurements.FrameSplitterBuffer(daq; meas = MPIMeasurements.StorageBuffer[frames], ref = MPIMeasurements.StorageBuffer[fields])
       @test MPIMeasurements.sinks(splitter) == [frames, fields]
       @test MPIMeasurements.sink(splitter, MPIMeasurements.FrameBuffer) === frames
       @test MPIMeasurements.sink(splitter, MPIMeasurements.DriveFieldBuffer) === fields
       @test_throws ErrorException MPIMeasurements.sink(splitter, MPIMeasurements.SequenceBuffer) # ambiguous
+    end
+
+    @testset "Splitting frames" begin
+      sequence = Sequence(simulatedScanner, "SimpleSimulatedSequence")
+      daq = getDAQ(simulatedScanner)
+      MPIMeasurements.setup(daq, sequence)
+      meas = MPIMeasurements.rxChannelIndicesMeasurement(daq)
+      ref = MPIMeasurements.rxChannelIndicesReference(daq)
+      @test !isempty(meas) && !isempty(ref) && isdisjoint(meas, ref)
+      numChannels = maximum([meas; ref])
+      # Channel c of frame i holds 10i + c
+      frames = Float32[10 * i + c for _ in 1:2, c in 1:numChannels, _ in 1:1, i in 1:3]
+
+      measBuffer = MPIMeasurements.FrameBuffer(1, zeros(Float32, 2, length(meas), 1, 3))
+      splitter = MPIMeasurements.FrameSplitterBuffer(daq; meas = MPIMeasurements.StorageBuffer[measBuffer])
+      @test push!(splitter, frames[:, :, :, 1:2]) == (start = 1, stop = 2)
+      @test MPIMeasurements.insert!(splitter, 3, frames[:, :, :, 3:3]) == 3
+      @test MPIMeasurements.read(measBuffer) == frames[:, meas, :, :]
+      @test MPIMeasurements.insert!(+, splitter, 1, frames[:, :, :, 1:1]) == 1
+      @test MPIMeasurements.read(measBuffer)[:, :, :, 1] == 2 .* frames[:, meas, :, 1]
+
+      # Only reference targets: the result is `nothing`
+      refFrames = ReferenceFrames(Array{Float32, 4}[])
+      refSplitter = MPIMeasurements.FrameSplitterBuffer(daq; ref = MPIMeasurements.StorageBuffer[refFrames])
+      @test isnothing(push!(refSplitter, frames))
+      @test refFrames.frames == [frames[:, ref, :, :]]
+
+      # Targets of the wrong kind
+      fields = MPIMeasurements.DriveFieldBuffer(1, zeros(ComplexF64, 1, 1, 1, 1), UnusedControlSequence())
+      @test_throws "for measurement data must end in a MPIMeasurements.MeasurementBuffer" MPIMeasurements.FrameSplitterBuffer(daq; meas = MPIMeasurements.StorageBuffer[fields])
+      @test_throws "for reference data must end in a MPIMeasurements.FieldBuffer" MPIMeasurements.FrameSplitterBuffer(daq; ref = MPIMeasurements.StorageBuffer[measBuffer])
     end
 
     @testset "Memory-mapped FrameBuffer" begin

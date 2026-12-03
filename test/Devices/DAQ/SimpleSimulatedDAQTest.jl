@@ -47,9 +47,10 @@ end
       @test length(frames) == 6
       @test all(frame -> size(frame) == (625, 2, 2, 1), frames)
       @test all(frame -> all(isfinite, frame), frames)
-      uMeas, uRef = MPIMeasurements.retrieveMeasAndRef!(frames[2], daq)
-      @test uMeas == frames[2][:, 1:1, :, :]
-      @test uRef == frames[2][:, 2:2, :, :]
+      @test MPIMeasurements.rxChannelIndicesMeasurement(daq) == [1]
+      @test MPIMeasurements.rxChannelIndicesReference(daq) == [2]
+      uMeas = frames[2][:, MPIMeasurements.rxChannelIndicesMeasurement(daq), :, :]
+      uRef = frames[2][:, MPIMeasurements.rxChannelIndicesReference(daq), :, :]
       @test uMeas ≈ ustrip.(u"V", readData(daq, 2, 1)[1])
       @test uRef ≈ ustrip.(u"V", readData(daq, 2, 1)[2])
 

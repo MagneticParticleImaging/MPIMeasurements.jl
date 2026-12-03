@@ -432,7 +432,7 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
       end
 
       channel = Channel{channelType(daq)}(32)
-      buffer = AsyncBuffer(FrameSplitterBuffer(daq, StorageBuffer[DriveFieldBuffer(1, zeros(ComplexF64, controlMatrixShape(control)..., 1, acqNumFrames(control.currSequence)), control)]), daq)
+      buffer = AsyncBuffer(FrameSplitterBuffer(daq; ref = StorageBuffer[DriveFieldBuffer(1, zeros(ComplexF64, controlMatrixShape(control)..., 1, acqNumFrames(control.currSequence)), control)]), daq)
       @debug "Control measurement started"
       producer = @async begin
         @debug "Starting control producer" 

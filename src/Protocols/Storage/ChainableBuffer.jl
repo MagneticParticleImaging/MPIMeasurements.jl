@@ -126,71 +126,51 @@ push!(buffer::DriveFieldBuffer, frames::Array{Float32,4}) = push!(buffer, calcFi
 read(buffer::DriveFieldBuffer) = buffer.data
 index(buffer::DriveFieldBuffer) = buffer.nextFrame
 
-mutable struct FrameSplitterBuffer <: IntermediateBuffer
+"""
+    FrameSplitterBuffer(daq; meas = StorageBuffer[], ref = StorageBuffer[])
+
+Pass the measurement channels of each frame (`rxChannelIndicesMeasurement(daq)`) to the
+targets `meas` and the reference channels (`rxChannelIndicesReference(daq)`) to the targets
+`ref`. `push!` and `insert!` return the result of the last target in `meas`, or `nothing`
+without one. Throws if a target in `meas` does not end in a `MeasurementBuffer` or a target in
+`ref` does not end in a `FieldBuffer`.
+"""
+struct FrameSplitterBuffer <: IntermediateBuffer
   daq::AbstractDAQ
-  targets::Vector{StorageBuffer}
-end
-function push!(buffer::FrameSplitterBuffer, frames)
-  uMeas, uRef = retrieveMeasAndRef!(frames, buffer.daq)
-  result = nothing
-  if !isnothing(uMeas)
-    for buf in buffer.targets
-      measSinks = length(sinks(buf, MeasurementBuffer))
-      fieldSinks = length(sinks(buf, DriveFieldBuffer))
-      if measSinks > 0 && fieldSinks == 0
-        # Return latest measurement result
-        result = push!(buf, uMeas)
-      elseif measSinks == 0 && fieldSinks > 0
-        push!(buf, uRef)
-      else
-        @warn "Unexpected sink combination $(typeof.(sinks(buf)))"
+  meas::Vector{StorageBuffer}
+  ref::Vector{StorageBuffer}
+  function FrameSplitterBuffer(daq::AbstractDAQ; meas = StorageBuffer[], ref = StorageBuffer[])
+    for (targets, kind, other) in ((meas, MeasurementBuffer, FieldBuffer), (ref, FieldBuffer, MeasurementBuffer))
+      for target in targets
+        targetSinks = sinks(target)
+        if !any(x -> x isa kind, targetSinks) || any(x -> x isa other, targetSinks)
+          throw(ArgumentError("A target of the FrameSplitterBuffer for $(kind == MeasurementBuffer ? "measurement" : "reference") data must end in a $kind and not in a $other, but its sinks are $(typeof.(targetSinks))."))
+        end
       end
+    end
+    return new(daq, meas, ref)
+  end
+end
+function forward(op, buffer::FrameSplitterBuffer, frames)
+  if !isempty(buffer.ref)
+    uRef = frames[:, rxChannelIndicesReference(buffer.daq), :, :]
+    foreach(target -> op(target, uRef), buffer.ref)
+  end
+  result = nothing
+  if !isempty(buffer.meas)
+    uMeas = frames[:, rxChannelIndicesMeasurement(buffer.daq), :, :]
+    for target in buffer.meas
+      result = op(target, uMeas)
     end
   end
   return result
 end
-function insert!(buffer::FrameSplitterBuffer, from, frames)
-  uMeas, uRef = retrieveMeasAndRef!(frames, buffer.daq)
-  result = nothing
-  if !isnothing(uMeas)
-    for buf in buffer.targets
-      measSinks = length(sinks(buf, MeasurementBuffer))
-      fieldSinks = length(sinks(buf, DriveFieldBuffer))
-      if measSinks > 0 && fieldSinks == 0
-        # Return latest measurement result
-        result = insert!(buf, from, uMeas)
-      elseif measSinks == 0 && fieldSinks > 0
-        insert!(buf, from, uRef)
-      else
-        @warn "Unexpected sink combination $(typeof.(sinks(buf)))"
-      end
-    end
-  end
-  return result
-end
-function insert!(op, buffer::FrameSplitterBuffer, from, frames)
-  uMeas, uRef = retrieveMeasAndRef!(frames, buffer.daq)
-  result = nothing
-  if !isnothing(uMeas)
-    for buf in buffer.targets
-      measSinks = length(sinks(buf, MeasurementBuffer))
-      fieldSinks = length(sinks(buf, DriveFieldBuffer))
-      if measSinks > 0 && fieldSinks == 0
-        # Return latest measurement result
-        result = insert!(op, buf, from, uMeas)
-      elseif measSinks == 0 && fieldSinks > 0
-        insert!(op, buf, from, uRef)
-      else
-        @warn "Unexpected sink combination $(typeof.(sinks(buf)))"
-      end
-    end
-  end
-  return result
-end
+push!(buffer::FrameSplitterBuffer, frames) = forward(push!, buffer, frames)
+insert!(buffer::FrameSplitterBuffer, from, frames) = forward((target, u) -> insert!(target, from, u), buffer, frames)
+insert!(op, buffer::FrameSplitterBuffer, from, frames) = forward((target, u) -> insert!(op, target, from, u), buffer, frames)
 function sinks!(buffer::FrameSplitterBuffer, sinks::Vector{SinkBuffer})
-  for buf in buffer.targets
-    sinks!(buf, sinks)
-  end
+  foreach(target -> sinks!(target, sinks), buffer.meas)
+  foreach(target -> sinks!(target, sinks), buffer.ref)
   return sinks
 end
 

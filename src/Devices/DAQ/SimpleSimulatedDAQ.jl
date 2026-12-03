@@ -353,7 +353,8 @@ AsyncBuffer(buffer::StorageBuffer, daq::SimpleSimulatedDAQ) = SimpleSimulatedAsy
 push!(buffer::SimpleSimulatedAsyncBuffer, frames) = push!(buffer.target, frames)
 sinks!(buffer::SimpleSimulatedAsyncBuffer, sinks::Vector{SinkBuffer}) = sinks!(buffer.target, sinks)
 
-retrieveMeasAndRef!(frames, daq::SimpleSimulatedDAQ) = frames[:, channelIdx(daq, daq.rxChanIDs), :, :], frames[:, channelIdx(daq, daq.refChanIDs), :, :]
+rxChannelIndicesMeasurement(daq::SimpleSimulatedDAQ) = channelIdx(daq, daq.rxChanIDs)
+rxChannelIndicesReference(daq::SimpleSimulatedDAQ) = channelIdx(daq, daq.refChanIDs)
 
 numTxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating
 numRxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating

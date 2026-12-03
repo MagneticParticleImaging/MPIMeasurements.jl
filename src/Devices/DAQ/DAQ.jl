@@ -537,7 +537,8 @@ end
 # channel. The consumer pushes them into the buffer created by `AsyncBuffer(buffer, daq)`, which
 # turns them into frames containing all receive channels of the DAQ (samples × channels ×
 # periods × frames) and pushes these frames to its target `buffer`. A `FrameSplitterBuffer`
-# separates the measurement and reference channels of the frames with `retrieveMeasAndRef!`.
+# takes the columns `rxChannelIndicesMeasurement(daq)` and `rxChannelIndicesReference(daq)` of
+# these frames.
 
 """
     startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
@@ -563,8 +564,25 @@ function interruptProducer end
 @mustimplement AsyncBuffer(buffer::StorageBuffer, daq::AbstractDAQ) # Buffer structure that contains channel elements
 @mustimplement push!(buffer::AsyncBuffer, chunk) # Adds channel element to buffer, pushes complete frames to the target and returns the result of that push
 @mustimplement sinks!(buffer::AsyncBuffer, sinks::Vector{SinkBuffer}) # Collects the sinks of the target
-# Splits frames with all receive channels into the measurement and the reference channels and returns both
-retrieveMeasAndRef!(frames, daq::AbstractDAQ) = error(typeof(daq), " must implement retrieveMeasAndRef!")
+
+"""
+    rxChannelIndicesMeasurement(daq::AbstractDAQ)
+
+Columns of the measurement channels in the frames that the buffer from
+`AsyncBuffer(buffer, daq)` passes on, in the order of the receive channels of the sequence of
+the last `setup`.
+"""
+function rxChannelIndicesMeasurement end
+@mustimplement rxChannelIndicesMeasurement(daq::AbstractDAQ)
+
+"""
+    rxChannelIndicesReference(daq::AbstractDAQ)
+
+Columns of the reference (feedback) channels in the frames that the buffer from
+`AsyncBuffer(buffer, daq)` passes on.
+"""
+function rxChannelIndicesReference end
+@mustimplement rxChannelIndicesReference(daq::AbstractDAQ)
 
 # Starts Tx, writes the data of all frames of `sequence` to `channel` and returns the sample
 # position at which the sequence ends; stops Tx if producing fails

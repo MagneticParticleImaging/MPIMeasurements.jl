@@ -19,6 +19,11 @@
 - `SimpleSimulatedDAQ`: the new parameter `rampTime` adds ramps to its sequence, `rampDown`
   waits for the ramp, and the fields `failAtFrame` and `responding` simulate communication
   errors for tests.
+- breaking: a DAQ implements `rxChannelIndicesMeasurement` and `rxChannelIndicesReference`, the
+  columns of the measurement and reference channels in its frames, instead of
+  `retrieveMeasAndRef!`.
+- breaking: `FrameSplitterBuffer(daq; meas, ref)` takes the targets for measurement and for
+  reference data separately and throws if a target ends in the wrong kind of buffer.
 
 ### Protocol helpers
 - the new function `protocolOffsetChannels(sequence)` returns all

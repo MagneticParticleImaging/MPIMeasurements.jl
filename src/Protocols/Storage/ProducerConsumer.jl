@@ -1,5 +1,5 @@
-SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, sequenceBuffer::Nothing = nothing) = SequenceMeasState(daq, sequence, StorageBuffer[])
-function SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, sequenceBuffer::Vector{StorageBuffer})
+SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, refBuffers::Nothing = nothing) = SequenceMeasState(daq, sequence, StorageBuffer[])
+function SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, refBuffers::Vector{StorageBuffer})
   numFrames = acqNumFrames(sequence.targetSequence)
   numPeriods = acqNumPeriodsPerFrame(sequence.targetSequence)
   bufferShape = controlMatrixShape(sequence)
@@ -9,10 +9,11 @@ function SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, sequence
      samples = rxNumSamplesPerPeriod(sequence.targetSequence)
      buffer = AverageBuffer(buffer, samples, numRxChannelsReference(daq), numPeriods, frameAvgs)
    end
-  return SequenceMeasState(daq, sequence.targetSequence, push!(sequenceBuffer, buffer))
+  return SequenceMeasState(daq, sequence.targetSequence, push!(refBuffers, buffer))
 end
-SequenceMeasState(protocol::Protocol, x, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing) = SequenceMeasState(getDAQ(scanner(protocol)), x, sequenceBuffer)
-function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing)
+SequenceMeasState(protocol::Protocol, x, refBuffers::Union{Nothing, Vector{StorageBuffer}} = nothing) = SequenceMeasState(getDAQ(scanner(protocol)), x, refBuffers)
+# `refBuffers` receive the reference channels of the frames
+function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, refBuffers::Union{Nothing, Vector{StorageBuffer}} = nothing)
   numFrames = acqNumFrames(sequence)
 
   # Prepare buffering structures
@@ -23,12 +24,7 @@ function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, sequenceBuffer:
   end
   channel = Channel{channelType(daq)}(32)
   
-  buffers = StorageBuffer[buffer]
-  if !isnothing(sequenceBuffer)
-    push!(buffers, sequenceBuffer...)
-  end
-
-  buffer = FrameSplitterBuffer(daq, buffers)
+  buffer = FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = something(refBuffers, StorageBuffer[]))
 
   # Prepare measState
   measState = SequenceMeasState(numFrames, channel, nothing, nothing, AsyncBuffer(buffer, daq), nothing, asyncMeasType(sequence))

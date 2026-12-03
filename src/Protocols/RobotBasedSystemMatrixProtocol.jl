@@ -354,12 +354,11 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
     push!(deviceBuffer, TemperatureBuffer(view(calib.temperatures, :, startIdx:stopIdx), tempSensor))
   end
 
-  sinks = StorageBuffer[]
   buffer = FrameBuffer(1, view(calib.signals, :, :, :, startIdx:stopIdx))
   if acqNumFrameAverages(protocol.params.sequence) > 1
     buffer = AverageBuffer(buffer, protocol.params.sequence)
   end
-  push!(sinks, buffer)
+  refBuffers = StorageBuffer[]
 
   sequence = protocol.params.sequence
   if protocol.params.controlTx
@@ -370,11 +369,11 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
       dfBuffer = AverageBuffer(dfBuffer, rxNumSamplesPerPeriod(sequence), 2, acqNumPeriodsPerFrame(sequence), acqNumFrameAverages(sequence))
       #controlBuffer = AverageBuffer(controlBuffer, rxNumSamplesPerPeriod(sequence), 2, acqNumPeriodsPerFrame(sequence), acqNumFrameAverages(sequence))
     end
-    push!(sinks, dfBuffer)
+    push!(refBuffers, dfBuffer)
     #push!(deviceBuffer, controlBuffer)
   end
 
-  sequenceBuffer = AsyncBuffer(FrameSplitterBuffer(daq, sinks), daq)
+  sequenceBuffer = AsyncBuffer(FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = refBuffers), daq)
   asyncConsumer(channel, sequenceBuffer, deviceBuffer)
 
   calib.measIsBGFrame[ startIdx:stopIdx ] .= calib.measIsBGPos[index]
