@@ -311,7 +311,7 @@ function postMovement(protocol::RobotBasedSystemMatrixProtocol)
   end
 
   channel = Channel{channelType(daq)}(32)
-  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, daq, protocol.params.sequence)
+  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, daq)
   bind(channel, calib.producer)
   calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID asyncConsumer(channel, protocol, index)
   while !istaskdone(calib.producer)

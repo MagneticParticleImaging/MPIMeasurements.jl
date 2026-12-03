@@ -1448,21 +1448,34 @@ end
 currentFrame(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentFrame(daq.rpc)
 currentPeriod(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentPeriod(daq.rpc)
 
-function readData(daq::RedPitayaDAQ, startFrame::Integer, numFrames::Integer, numBlockAverages::Integer=1)
-  u = RedPitayaDAQServer.readData(daq.rpc, startFrame, numFrames, numBlockAverages, 1, useCalibration = true)
+# Frames of the cluster view if there is one, as `RedPitayaAsyncBuffer` passes them on
+function readData(daq::RedPitayaDAQ, startFrame::Integer, numFrames::Integer)
+  rpu = isnothing(daq.rpv) ? daq.rpc : daq.rpv
+  samplesPerFrame = samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc)
+  wpStart = getTiming(daq).start + (startFrame - 1) * samplesPerFrame
+  rpInfo = RPInfo([RPPerformance(PerformanceData[]) for _ in 1:length(rpu)])
+  samples = readSamples(rpu, wpStart, numFrames * samplesPerFrame; rpInfo)
+  for (i, performance) in enumerate(rpInfo.performances), p in performance.data
+    if p.status.overwritten || p.status.corrupted
+      error("Red Pitaya $i of the DAQ `$(deviceID(daq))` lost data while reading the frames $startFrame to $(startFrame + numFrames - 1).")
+    end
+  end
+  return convertSamplesToFrames(rpu, samples, numChan(rpu), samplesPerPeriod(daq.rpc), periodsPerFrame(daq.rpc), numFrames, daq.acqNumAverages, 1)
+end
 
-  @info "size u in readData: $(size(u))"
-  uMeas = u[:,channelIdx(daq, daq.rxChanIDs),:,:]u"V"
-  uRef = u[:,channelIdx(daq, daq.refChanIDs),:,:]u"V"
+numFramesToRead(daq::RedPitayaDAQ) = daq.acqNumFrames * daq.acqNumFrameAverages
 
-  # lostSteps = numLostStepsSlowADC(master(daq.rpc))
-  # if lostSteps > 0
-  #   @error "WE LOST $lostSteps SLOW DAC STEPS!"
-  # end
+"""
+    periodsAsFrames!(daq::RedPitayaDAQ)
 
-  @debug size(uMeas) size(uRef)
-
-  return uMeas, uRef
+After `setup`, deliver every drive-field period as a frame of its own. Returns the number of
+periods per frame of the set-up sequence; [`numFramesToRead`](@ref) grows by this factor.
+"""
+function periodsAsFrames!(daq::RedPitayaDAQ)
+  numPeriods = periodsPerFrame(daq.rpc)
+  _setupRx(daq, samplesPerPeriod(daq.rpc), 1)
+  daq.acqNumFrames *= numPeriods
+  return numPeriods
 end
 
 function readDataPeriods(daq::RedPitayaDAQ, numPeriods, startPeriod, acqNumAverages)

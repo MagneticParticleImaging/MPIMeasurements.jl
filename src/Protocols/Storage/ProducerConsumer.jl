@@ -58,7 +58,7 @@ function asyncProducer(channel::Channel, protocol::Protocol, sequence::Sequence)
     turnOn(amps)
 
     daq = getDAQ(scanner_)
-    endSample = asyncProducer(channel, daq, sequence)
+    endSample = asyncProducer(channel, daq)
   finally
     try
       daq = getDAQ(scanner_)

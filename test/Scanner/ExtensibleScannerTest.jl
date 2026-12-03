@@ -26,7 +26,7 @@
     acquisitionMode::Bool = false
     trigger::Bool = false
     interrupted::Threads.Atomic{Bool} = Threads.Atomic{Bool}(false)
-    "If `true`, the producer delivers no frames until it is interrupted."
+    "If `true`, `readData` delivers no frames until the producer is interrupted."
     blockProducer::Bool = false
   end
 
@@ -73,18 +73,18 @@
     return MPIMeasurements.currentSample(daq)
   end
 
-  MPIMeasurements.channelType(daq::FlexibleDAQ) = Array{Float32, 4}
+  MPIMeasurements.numFramesToRead(daq::FlexibleDAQ) = daq.numFrames
+  MPIMeasurements.rxChannelIndicesMeasurement(daq::FlexibleDAQ) = [1]
+  MPIMeasurements.rxChannelIndicesReference(daq::FlexibleDAQ) = Int[]
 
-  function MPIMeasurements.startProducer(channel::Channel, daq::FlexibleDAQ, numFrames)
-    push!(daq.calls, :startProducer)
-    for _ in 1:numFrames
-      while daq.blockProducer && !daq.interrupted[]
-        sleep(0.001)
-      end
-      daq.interrupted[] && error("The producer of the flexible DAQ was interrupted.")
-      put!(channel, zeros(Float32, daq.params.samplesPerPeriod, 1, 1, 1))
+  # The default `startProducer` reads the frames with `readData`
+  function MPIMeasurements.readData(daq::FlexibleDAQ, startFrame, numFrames)
+    push!(daq.calls, :readData)
+    while daq.blockProducer && !daq.interrupted[]
+      sleep(0.001)
     end
-    return nothing
+    daq.interrupted[] && error("The producer of the flexible DAQ was interrupted.")
+    return zeros(Float32, daq.params.samplesPerPeriod, 1, 1, numFrames)
   end
 
   function MPIMeasurements.interruptProducer(daq::FlexibleDAQ)
@@ -101,12 +101,6 @@
 
   function MPIMeasurements.currentPeriod(daq::FlexibleDAQ)
       return 1;
-  end
-
-  function MPIMeasurements.readData(daq::FlexibleDAQ, startFrame, numFrames)
-    uMeas=zeros(2,2,2,2)
-    uRef=zeros(2,2,2,2)
-    return uMeas, uRef
   end
 
   function MPIMeasurements.readDataPeriods(daq::FlexibleDAQ, startPeriod, numPeriods)

@@ -5,7 +5,7 @@ by hand in an environment that contains MPIMeasurements.
 
 ## `RedPitayaTriggerWindow.jl`
 
-Runs three trigger windows of a Red Pitaya DAQ through the DAQ hooks
+Runs four trigger windows of a Red Pitaya DAQ through the DAQ hooks
 (`enterAcquisitionMode`, `softwareTrigger!`, `startProducer`, `rampDown`, `interruptProducer`,
 `enterConfigurationMode`):
 
@@ -26,6 +26,9 @@ default window runs for about 3 s and the abort happens during the measurement.
    closed socket). `stopTx` connects again.
 3. **Complete window after the abort:** same number of samples as in 1. A warning reports a
    difference.
+4. **Complete window read with `readData`:** the default `startProducer` of all DAQs reads the
+   frames with `RedPitayaDAQ.readData` in chunks of about 0.1 s. Expected: `numFramesToRead`
+   frames, values in the range of the measured signals (`extrema`), no error about lost data.
 
 What to note: the logged values of `getTiming`, `sampleRate` and `windowDuration`, the times
 `rampTime` and `interruptTime`, and any error or warning.

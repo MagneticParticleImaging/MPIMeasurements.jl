@@ -1,5 +1,6 @@
 # Trigger windows of a Red Pitaya DAQ through the DAQ hooks: a complete measurement, an aborted
-# measurement and a second complete measurement after the abort. See README.md in this folder.
+# measurement, a second complete measurement after the abort and a measurement read with
+# `readData`. See README.md in this folder.
 #
 #   julia --project=<environment with MPIMeasurements> RedPitayaTriggerWindow.jl [scanner] [sequence] [numFrames] [abortAfter]
 #
@@ -9,7 +10,8 @@
 # trigger at which the second window is aborted (default: half of the window duration).
 using MPIMeasurements
 using MPIMeasurements: setup, startProducer, interruptProducer, channelType, getTiming, currentSample,
-  sampleRate, windowDuration, rampDown, triggerSource, asyncProducer, endSequence
+  sampleRate, windowDuration, rampDown, triggerSource, asyncProducer, endSequence, numFramesToRead,
+  readData, rxChannelIndicesMeasurement, rxChannelIndicesReference, AbstractDAQ
 using Unitful
 
 scannerName = get(ARGS, 1, "SimpleRedPitayaScanner")
@@ -24,7 +26,7 @@ numFrames = acqNumFrames(sequence) * acqNumFrameAverages(sequence)
 function measure(daq, sequence, numFrames)
   setup(daq, sequence)
   channel = Channel{channelType(daq)}(Inf)
-  elapsed = @elapsed finish = asyncProducer(channel, daq, sequence)
+  elapsed = @elapsed finish = asyncProducer(channel, daq)
   endSequence(daq, finish)
   close(channel)
   chunks = collect(channel)
@@ -70,6 +72,26 @@ try
   println("\n=== 3. Complete window after the abort ===")
   numSamples = measure(daq, sequence, numFrames)
   numSamples == expectedSamples || @warn "The window after the abort has a different number of samples" numSamples expectedSamples
+
+  println("
+=== 4. Complete window read with readData ===")
+  # The default `startProducer` of all DAQs reads the frames with `readData` in chunks of ~0.1 s
+  setup(daq, sequence)
+  @info "Frames" numFramesToRead(daq) numFrames rxChannelIndicesMeasurement(daq) rxChannelIndicesReference(daq)
+  channel = Channel{Array{Float32, 4}}(Inf)
+  startTx(daq)
+  try
+    elapsed = @elapsed invoke(startProducer, Tuple{Channel, AbstractDAQ, Any}, channel, daq, numFramesToRead(daq))
+    endSequence(daq, getTiming(daq).finish)
+  catch
+    stopTx(daq)
+    rethrow()
+  end
+  close(channel)
+  chunks = collect(channel)
+  frames = cat(chunks...; dims = 4)
+  @info "Window read with readData" numChunks = length(chunks) size(frames) elapsed extrema(frames)
+  size(frames, 4) == numFramesToRead(daq) || @warn "readData returned a different number of frames" size(frames, 4) numFramesToRead(daq)
 finally
   close(scanner)
 end

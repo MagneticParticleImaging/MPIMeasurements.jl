@@ -232,20 +232,19 @@ end
 enableSlowDAC(daq::SimpleSimulatedDAQ, enable::Bool, numFrames=0,
               ffRampUpTime=0.4, ffRampUpFraction=0.8) = 1
 
-function readData(daq::SimpleSimulatedDAQ, startFrame::Integer, numFrames::Integer, numBlockAverages::Integer=1)
+# Frames with all receive channels, each at the index of its scanner channel
+function readData(daq::SimpleSimulatedDAQ, startFrame::Integer, numFrames::Integer)
   startPeriod = (startFrame-1)*daq.numPeriodsPerFrame+1
   numPeriods = numFrames*daq.numPeriodsPerFrame
 
-  uMeasPeriods, uRefPeriods, t = readDataPeriods(daq, startPeriod, numPeriods)
+  uMeas, uRef, _ = readDataPeriods(daq, startPeriod, numPeriods)
 
-  measShape = (size(uMeasPeriods, 1), size(uMeasPeriods, 2), daq.numPeriodsPerFrame, numFrames)
-  uMeas = reshape(uMeasPeriods, measShape)
-  refShape = (size(uRefPeriods, 1), size(uRefPeriods, 2), daq.numPeriodsPerFrame, numFrames)
-  uRef = reshape(uRefPeriods, refShape)
-  tShape = (size(t, 1), daq.numPeriodsPerFrame, numFrames)
-  t = reshape(t, tShape)
-
-  return uMeas, uRef, t
+  rxIdx = rxChannelIndicesMeasurement(daq)
+  refIdx = rxChannelIndicesReference(daq)
+  frames = zeros(Float32, daq.rxNumSamplingPoints, maximum([rxIdx; refIdx]), daq.numPeriodsPerFrame, numFrames)
+  frames[:, rxIdx, :, :] = reshape(ustrip.(u"V", uMeas), daq.rxNumSamplingPoints, length(rxIdx), daq.numPeriodsPerFrame, numFrames)
+  frames[:, refIdx, :, :] = reshape(ustrip.(u"V", uRef), daq.rxNumSamplingPoints, length(refIdx), daq.numPeriodsPerFrame, numFrames)
+  return frames
 end
 
 function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPeriods::Integer, numBlockAverages::Integer=1)
@@ -323,12 +322,10 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
 end
 
 #### Producer/Consumer ####
-# The producer writes frames with all receive channels, each at the index of its scanner channel
-channelType(daq::SimpleSimulatedDAQ) = Array{Float32, 4}
+numFramesToRead(daq::SimpleSimulatedDAQ) = daq.numFrames
 
+# Writes one frame per chunk after the frame delay of the simulation
 function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames)
-  rxIdx = channelIdx(daq, daq.rxChanIDs)
-  refIdx = channelIdx(daq, daq.refChanIDs)
   for frame in 1:numFrames
     deadline = time() + ustrip(u"s", daq.params.frameDelay)
     # A DAQ that does not respond delivers nothing until the producer is interrupted
@@ -337,21 +334,10 @@ function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames)
     end
     daq.interrupted[] && error("The producer of the simple simulated DAQ `$(deviceID(daq))` was interrupted.")
     frame == daq.failAtFrame && error("Simulated communication error of the DAQ `$(deviceID(daq))` at frame $frame.")
-    uMeas, uRef, _ = readData(daq, frame, 1)
-    frames = zeros(Float32, daq.rxNumSamplingPoints, maximum([rxIdx; refIdx]), daq.numPeriodsPerFrame, 1)
-    frames[:, rxIdx, :, :] = ustrip.(u"V", uMeas)
-    frames[:, refIdx, :, :] = ustrip.(u"V", uRef)
-    put!(channel, frames)
+    put!(channel, readData(daq, frame, 1))
   end
   return nothing
 end
-
-struct SimpleSimulatedAsyncBuffer <: AsyncBuffer
-  target::StorageBuffer
-end
-AsyncBuffer(buffer::StorageBuffer, daq::SimpleSimulatedDAQ) = SimpleSimulatedAsyncBuffer(buffer)
-push!(buffer::SimpleSimulatedAsyncBuffer, frames) = push!(buffer.target, frames)
-sinks!(buffer::SimpleSimulatedAsyncBuffer, sinks::Vector{SinkBuffer}) = sinks!(buffer.target, sinks)
 
 rxChannelIndicesMeasurement(daq::SimpleSimulatedDAQ) = channelIdx(daq, daq.rxChanIDs)
 rxChannelIndicesReference(daq::SimpleSimulatedDAQ) = channelIdx(daq, daq.refChanIDs)

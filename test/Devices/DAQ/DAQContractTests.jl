@@ -6,12 +6,14 @@
   using MPIMeasurements
   using MPIMeasurements: enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, triggerSource,
     startProducer, interruptProducer, channelType, getTiming, currentSample, sampleRate, windowDuration,
-    rampDown, waitForMeasurement, waitForSequenceEnd
+    rampDown, waitForMeasurement, waitForSequenceEnd, numFramesToRead, rxChannelIndicesMeasurement,
+    rxChannelIndicesReference
 
   export testTriggerWindow, testInterruptProducer, testRampDown, testTiming
 
-  # One trigger window as the scanner controller runs it
+  # One trigger window as the scanner controller runs it; the chunks are frames
   function testTriggerWindow(daq, numFrames)
+    @test numFramesToRead(daq) == numFrames
     @test triggerSource(daq) in (:internal, :external)
     @test_throws "is not running" currentSample(daq)
     channel = Channel{channelType(daq)}(numFrames)
@@ -25,7 +27,12 @@
     enterConfigurationMode(daq)
     @test_throws "is not running" currentSample(daq)
     close(channel)
-    @test length(collect(channel)) == numFrames
+    chunks = collect(channel)
+    @test all(chunk -> chunk isa Array{Float32, 4}, chunks)
+    @test sum(chunk -> size(chunk, 4), chunks) == numFrames
+    channels = [rxChannelIndicesMeasurement(daq); rxChannelIndicesReference(daq)]
+    @test allunique(channels)
+    @test all(chunk -> size(chunk, 2) >= maximum(channels), chunks)
   end
 
   # `interruptProducer` ends a producer that does not deliver; the next window works again
@@ -163,13 +170,14 @@ end
 
   testTiming(daq)
   testTriggerWindow(daq, numFrames)
-  @test daq.calls == [:setup, :enterAcquisitionMode, :softwareTriggerOn, :startProducer, :softwareTriggerOff,
+  # The frames of this short window fit into one chunk of the default `startProducer`
+  @test daq.calls == [:setup, :enterAcquisitionMode, :softwareTriggerOn, :readData, :softwareTriggerOff,
     :enterConfigurationMode, :enterConfigurationMode]
 
   empty!(daq.calls)
   daq.blockProducer = true
   testInterruptProducer(daq, numFrames)
-  @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :startProducer, :interruptProducer,
+  @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :readData, :interruptProducer,
     :softwareTriggerOff, :enterConfigurationMode]
   daq.blockProducer = false
 

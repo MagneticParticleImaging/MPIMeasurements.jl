@@ -51,13 +51,15 @@ end
       @test MPIMeasurements.rxChannelIndicesReference(daq) == [2]
       uMeas = frames[2][:, MPIMeasurements.rxChannelIndicesMeasurement(daq), :, :]
       uRef = frames[2][:, MPIMeasurements.rxChannelIndicesReference(daq), :, :]
-      @test uMeas ≈ ustrip.(u"V", readData(daq, 2, 1)[1])
-      @test uRef ≈ ustrip.(u"V", readData(daq, 2, 1)[2])
+      @test readData(daq, 2, 1) ≈ frames[2]
+      @test size(readData(daq, 2, 3)) == (625, 2, 2, 3)
+      @test MPIMeasurements.numFramesToRead(daq) == 6
 
       # The frames pass the asynchronous buffer, the frame splitter and the frame averaging
       measState = MPIMeasurements.SequenceMeasState(daq, sequence)
+      # The chunks of the simulated DAQ are frames, so the chain starts with the frame splitter
       @test measState.sequenceBuffer isa MPIMeasurements.DeviceUpdateBuffer
-      @test measState.sequenceBuffer.target isa MPIMeasurements.AsyncBuffer
+      @test measState.sequenceBuffer.target isa MPIMeasurements.FrameSplitterBuffer
       foreach(frame -> push!(measState.sequenceBuffer, frame), frames)
       data = MPIMeasurements.read(MPIMeasurements.sink(measState.sequenceBuffer, MPIMeasurements.MeasurementBuffer))
       @test size(data) == (625, 1, 2, 3)

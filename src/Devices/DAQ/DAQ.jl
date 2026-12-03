@@ -216,7 +216,6 @@ end
 
 @mustimplement setTxParams(daq::AbstractDAQ, sequence::Sequence)
 @mustimplement currentFrame(daq::AbstractDAQ)
-@mustimplement readData(daq::AbstractDAQ, startFrame, numFrames)
 @mustimplement readDataPeriods(daq::AbstractDAQ, startPeriod, numPeriods)
 @mustimplement refToField(daq::AbstractDAQ, d::Int64)
 
@@ -541,14 +540,43 @@ end
 # these frames.
 
 """
+    readData(daq::AbstractDAQ, startFrame, numFrames)
+
+Return the frames `startFrame:startFrame+numFrames-1` of the running sequence, counted from 1 at
+`getTiming(daq).start`, as an `Array{Float32, 4}` in volts (samples × all receive channels ×
+periods × frames; the channels as in [`rxChannelIndicesMeasurement`](@ref) and
+[`rxChannelIndicesReference`](@ref)). Blocks until the frames are acquired. Throws if data was
+overwritten or corrupted. Only called while the trigger is on.
+"""
+function readData end
+@mustimplement readData(daq::AbstractDAQ, startFrame, numFrames)
+
+"""
+    numFramesToRead(daq::AbstractDAQ)
+
+Number of frames that [`startProducer`](@ref) reads for the sequence of the last `setup`, frame
+averages included.
+"""
+function numFramesToRead end
+@mustimplement numFramesToRead(daq::AbstractDAQ)
+
+"""
     startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
 
 Write the receive data of `numFrames` frames of the running sequence to `channel` in chunks of
 type `channelType(daq)`; return `nothing` once all frames are written. Does not start Tx and
 does not start a task.
+
+The default reads the frames with [`readData`](@ref) in chunks of about 0.1 s.
 """
-function startProducer end
-@mustimplement startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
+function startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
+  frameDuration = windowDuration(daq) / numFrames
+  framesPerChunk = max(1, min(numFrames, floor(Int, 0.1 / ustrip(u"s", frameDuration))))
+  for startFrame in 1:framesPerChunk:numFrames
+    put!(channel, readData(daq, startFrame, min(framesPerChunk, numFrames - startFrame + 1)))
+  end
+  return nothing
+end
 
 """
     interruptProducer(daq::AbstractDAQ)
@@ -560,8 +588,11 @@ next [`enterConfigurationMode`](@ref) the DAQ is fully usable again.
 function interruptProducer end
 @mustimplement interruptProducer(daq::AbstractDAQ)
 
-@mustimplement channelType(daq::AbstractDAQ) # What is written to the channel
-@mustimplement AsyncBuffer(buffer::StorageBuffer, daq::AbstractDAQ) # Buffer structure that contains channel elements
+# Type of the chunks that `startProducer` writes to the channel
+channelType(daq::AbstractDAQ) = Array{Float32, 4}
+# First buffer of a chain: turns the chunks of `startProducer` into frames for `buffer`. The
+# chunks of the default `startProducer` are frames already.
+AsyncBuffer(buffer::StorageBuffer, daq::AbstractDAQ) = buffer
 @mustimplement push!(buffer::AsyncBuffer, chunk) # Adds channel element to buffer, pushes complete frames to the target and returns the result of that push
 @mustimplement sinks!(buffer::AsyncBuffer, sinks::Vector{SinkBuffer}) # Collects the sinks of the target
 
@@ -584,13 +615,12 @@ Columns of the reference (feedback) channels in the frames that the buffer from
 function rxChannelIndicesReference end
 @mustimplement rxChannelIndicesReference(daq::AbstractDAQ)
 
-# Starts Tx, writes the data of all frames of `sequence` to `channel` and returns the sample
-# position at which the sequence ends; stops Tx if producing fails
-function asyncProducer(channel::Channel, daq::AbstractDAQ, sequence::Sequence; isControlStep=false)
-  numFrames = acqNumFrames(sequence) * acqNumFrameAverages(sequence)
+# Starts Tx, writes the data of all frames of the sequence of the last `setup` to `channel` and
+# returns the sample position at which the sequence ends; stops Tx if producing fails
+function asyncProducer(channel::Channel, daq::AbstractDAQ; isControlStep=false)
   startTx(daq; isControlStep)
   try
-    startProducer(channel, daq, numFrames)
+    startProducer(channel, daq, numFramesToRead(daq))
   catch
     try
       stopTx(daq)

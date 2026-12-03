@@ -436,7 +436,7 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
       @debug "Control measurement started"
       producer = @async begin
         @debug "Starting control producer" 
-        endSample = asyncProducer(channel, daq, control.currSequence, isControlStep=true)
+        endSample = asyncProducer(channel, daq, isControlStep=true)
         endSequence(daq, endSample)
       end
       bind(channel, producer)

@@ -254,12 +254,9 @@ function SequenceMeasState(protocol::MPSMeasurementProtocol)
   end
   setup(daq, sequence)
   
-  # Now for the buffer chain we want to reinterpret periods to frames
-  # This has to happen after the RedPitaya sequence is set, as that code repeats the full sequence for each frame
-  acqNumFrames(protocol.sequence, acqNumFrames(protocol.sequence) * periodsPerFrame(daq.rpc))
-  _setupRx(daq, samplesPerPeriod(daq.rpc), 1)
-
-  numFrames = acqNumFrames(protocol.sequence)
+  # The buffer chain receives every period as a frame; the Red Pitaya repeats the full sequence
+  # for each frame, so this follows `setup`
+  periodsAsFrames!(daq)
 
   # Prepare buffering structures:
   # RedPitaya-> MPSBuffer -> Splitter --> FrameBuffer{Mmap}

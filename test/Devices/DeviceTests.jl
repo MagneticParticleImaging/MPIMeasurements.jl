@@ -157,10 +157,13 @@
 
       # Setting up Tx and reading two frames with one measurement channel
       @test (MPIMeasurements.setupTx(daq, sequence); true)
-      uMeas, uRef = readData(daq, 1, 2)
+      frames = readData(daq, 1, 2)
+      @test frames isa Array{Float32, 4}
+      uMeas = frames[:, MPIMeasurements.rxChannelIndicesMeasurement(daq), :, :]
+      uRef = frames[:, MPIMeasurements.rxChannelIndicesReference(daq), :, :]
       @test size(uMeas) == (daq.rxNumSamplingPoints, 1, 1, 2)
       # The reference voltage is the field amplitude times the calibration, plus a small drift
-      @test maximum(abs, uRef) ≈ 0.02u"T" * abs(calibration(daq, "tx_main", 25e3)) rtol = 0.05
+      @test maximum(abs, uRef) ≈ ustrip(u"V", 0.02u"T" * abs(calibration(daq, "tx_main", 25e3))) rtol = 0.05
     end
   end
 

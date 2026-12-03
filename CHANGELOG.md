@@ -30,6 +30,18 @@
   them with the keyword `deviceBuffers` and has no field `deviceBuffers` anymore.
 - `asyncConsumer(channel, buffer, deviceBuffers)` is replaced by `drain!(buffer, channel)`, which
   waits on the channel instead of polling it.
+- breaking: `readData(daq, startFrame, numFrames)` returns the frames as an `Array{Float32, 4}` in
+  volts with all receive channels, counted from the start of the sequence, instead of the
+  measurement and reference data with units. `RedPitayaDAQ.readData` works again and throws if
+  data was lost.
+- breaking: a DAQ implements `numFramesToRead(daq)`, the number of frames of the sequence of the
+  last `setup`. `asyncProducer(channel, daq)` reads this many frames and no longer takes a
+  sequence.
+- `startProducer`, `channelType` and `AsyncBuffer` have defaults: the default producer reads
+  the frames with `readData` in chunks of about 0.1 s. A new DAQ only needs to implement them if
+  this is too slow.
+- `RedPitayaDAQ`: the new function `periodsAsFrames!` delivers every drive-field period as a
+  frame of its own; `MPSMeasurementProtocol` uses it.
 - fixes: `TemperatureBuffer` no longer throws when a chunk completes several frames at once, and
   `RobotMPIMeasurementProtocol` starts its consumer with the correct arguments.
 
