@@ -214,13 +214,7 @@ end
 #include("Plotting.jl")
 #include("Parameters.jl")
 
-@mustimplement setTxParams(daq::AbstractDAQ, sequence::Sequence)
 @mustimplement currentFrame(daq::AbstractDAQ)
-@mustimplement refToField(daq::AbstractDAQ, d::Int64)
-
-@mustimplement setSequenceParams(daq::AbstractDAQ, sequence::Sequence) # Needs to be able to update seqeuence parameters
-@mustimplement prepareSequence(daq::AbstractDAQ, sequence::Sequence) # Sequence can be prepared before started
-@mustimplement prepareTx(daq::AbstractDAQ, sequence::Sequence; allowControlLoop = true) # Tx can be set outside of producer
 
 #### Trigger window ####
 # A trigger window is one run of the sequence set up by `setup`: `enterAcquisitionMode`, trigger
@@ -381,15 +375,10 @@ function inMeasurement(daq::AbstractDAQ)
   return timing.start <= currentSample(daq) < timing.down
 end
 
-@mustimplement numTxChannelsTotal(daq::AbstractDAQ)
-@mustimplement numRxChannelsTotal(daq::AbstractDAQ)
-@mustimplement numTxChannelsActive(daq::AbstractDAQ)
-@mustimplement numRxChannelsActive(daq::AbstractDAQ)
-@mustimplement numRxChannelsReference(daq::AbstractDAQ)
-@mustimplement numRxChannelsMeasurement(daq::AbstractDAQ)
+numRxChannelsMeasurement(daq::AbstractDAQ) = length(rxChannelIndicesMeasurement(daq))
+numRxChannelsReference(daq::AbstractDAQ) = length(rxChannelIndicesReference(daq))
+numRxChannelsActive(daq::AbstractDAQ) = numRxChannelsMeasurement(daq) + numRxChannelsReference(daq)
 @mustimplement numComponentsMax(daq::AbstractDAQ)
-@mustimplement canPostpone(daq::AbstractDAQ)
-@mustimplement canConvolute(daq::AbstractDAQ)
 @mustimplement channel(daq::AbstractDAQ, channelID::AbstractString)
 
 getDAQs(scanner::MPIScanner) = getDevices(scanner, AbstractDAQ)

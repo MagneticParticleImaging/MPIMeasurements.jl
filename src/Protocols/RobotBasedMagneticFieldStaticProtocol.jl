@@ -86,8 +86,6 @@ function duringMovement(protocol::RobotBasedMagneticFieldStaticProtocol, moving:
   daq = getDAQ(protocol.scanner)
   # Prepare Sequence
   setup(daq, protocol.params.sequence) #TODO setupTx might be fine once while setupRx needs to be done for each new sequence
-  prepareTx(daq, protocol.params.sequence)
-  setSequenceParams(daq, protocol.params.sequence) # TODO make this nicer and not redundant
 end
 
 function postMovement(protocol::RobotBasedMagneticFieldStaticProtocol)

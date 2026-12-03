@@ -1481,12 +1481,7 @@ end
 numTxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numRxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numTxChannelsActive(daq::RedPitayaDAQ) = numChan(daq.rpc) #TODO: Currently, all available channels are active
-numRxChannelsActive(daq::RedPitayaDAQ) = numRxChannelsReference(daq)+numRxChannelsMeasurement(daq)
-numRxChannelsReference(daq::RedPitayaDAQ) = length(daq.refChanIDs)
-numRxChannelsMeasurement(daq::RedPitayaDAQ) = length(daq.rxChanIDs)
 numComponentsMax(daq::RedPitayaDAQ) = 4
-canPostpone(daq::RedPitayaDAQ) = true
-canConvolute(daq::RedPitayaDAQ) = false
 
 
 ######## OLD #########

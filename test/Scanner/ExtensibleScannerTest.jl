@@ -92,9 +92,6 @@
     daq.interrupted[] = true
   end
 
-  function MPIMeasurements.setTxParams(daq::FlexibleDAQ, amplitude, phase; postpone=false)
-  end
-
   function MPIMeasurements.currentFrame(daq::FlexibleDAQ)
       return 1;
   end

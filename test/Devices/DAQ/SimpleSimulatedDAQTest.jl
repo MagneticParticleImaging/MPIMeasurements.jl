@@ -27,8 +27,6 @@ end
     MPIMeasurements.setup(daq, sequence)
     @test daq.rxChanIDs == ["rx_main"]
     @test daq.refChanIDs == ["feedback_main"]
-    @test isnothing(MPIMeasurements.prepareTx(daq, sequence))
-    @test isnothing(MPIMeasurements.setSequenceParams(daq, sequence))
 
     # 625 samples × 2 periods × 3 frames × 2 frame averages, without ramps
     numSamples = 7500

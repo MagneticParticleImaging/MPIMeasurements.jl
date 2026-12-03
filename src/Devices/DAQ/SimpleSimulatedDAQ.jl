@@ -82,10 +82,6 @@ function setup(daq::SimpleSimulatedDAQ, sequence::Sequence)
   setupRx(daq, sequence)
 end
 
-prepareTx(daq::SimpleSimulatedDAQ, sequence::Sequence) = setupTx(daq, sequence)
-# Only periodic channels are simulated, so there are no sequence values to set
-setSequenceParams(daq::SimpleSimulatedDAQ, sequence::Sequence) = nothing
-
 function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   daq.baseFrequency = txBaseFrequency(sequence)
 
@@ -212,10 +208,6 @@ function rampDown(daq::SimpleSimulatedDAQ)
     current = samplesSince(daq, txStart)
   end
   return min(current, rampEnd)
-end
-
-function setTxParams(daq::SimpleSimulatedDAQ, Γ; postpone=false)
-# Needs to update period and frame
 end
 
 function currentFrame(daq::SimpleSimulatedDAQ)
@@ -345,12 +337,7 @@ rxChannelIndicesReference(daq::SimpleSimulatedDAQ) = channelIdx(daq, daq.refChan
 numTxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating
 numRxChannelsTotal(daq::SimpleSimulatedDAQ) = 10 # Arbitrary number, since we are just simulating
 numTxChannelsActive(daq::SimpleSimulatedDAQ) = length([channel for (id, channel) in daq.params.channels if channel isa TxChannelParams])
-numRxChannelsActive(daq::SimpleSimulatedDAQ) = numRxChannelsReference(daq)+numRxChannelsMeasurement(daq)
-numRxChannelsReference(daq::SimpleSimulatedDAQ) = length(daq.refChanIDs)
-numRxChannelsMeasurement(daq::SimpleSimulatedDAQ) = length(daq.rxChanIDs)
 numComponentsMax(daq::SimpleSimulatedDAQ) = 1
-canPostpone(daq::SimpleSimulatedDAQ) = false
-canConvolute(daq::SimpleSimulatedDAQ) = false
 
 "Very, very basic simulation of an MPI signal using the Langevin function."
 function simulateLangevinInduced(t::Vector{typeof(1.0u"s")}, B::Vector{typeof(1.0u"T")}, f::typeof(1.0u"Hz"), ϕ::Union{typeof(1.0u"rad"), Vector{typeof(1.0u"rad")}})
