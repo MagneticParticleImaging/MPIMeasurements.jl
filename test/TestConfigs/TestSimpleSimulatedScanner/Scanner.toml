@@ -50,7 +50,7 @@ limitPeak = "1V"
 type = "rx"
 channel = 2
 limitPeak = "1V"
-transferFunction = "10mT/V"
+transferFunction = "0.1V/mT"
 
 [Devices.simulated_gaussmeter]
 deviceType = "SimulatedGaussMeter"

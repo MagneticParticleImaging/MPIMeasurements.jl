@@ -43,6 +43,74 @@ end
   end
 end
 
+@testitem "TxDAQController control loop" setup = [TestConfig, TestDevices, SimulatedScanner, SequenceFixtures] begin
+  using Unitful
+  using Test: collect_test_logs
+
+  # In the simulated DAQ the coils warm up during each control step. The field is 1.5 % too
+  # high and its phase 0.41° too late, so the controller lowers voltage and phase.
+  @testset "TxDAQController control loop" begin
+    daq = getDAQ(simulatedScanner)
+    noDeps() = Dict{String, Union{Device, Missing}}()
+    su = DummySurveillanceUnit(deviceID = "su", params = DummySurveillanceUnitParams(), dependencies = noDeps())
+    amp = SimulatedAmplifier(deviceID = "amp", params = SimulatedAmplifierParams(channelID = "tx_main"), dependencies = noDeps())
+    tempControl = TestTemperatureController(deviceID = "tempControl", params = TestTemperatureControllerParams(), dependencies = noDeps())
+    function newTxCont(; kwargs...)
+      params = TxDAQControllerParams(; phaseAccuracy = 0.5u"°", relativeAmplitudeAccuracy = 0.01, kwargs...)
+      deps = Dict{String, Union{Device, Missing}}("daq" => daq, "su" => su, "amp" => amp, "tempControl" => tempControl)
+      return TxDAQController(deviceID = "txCont", params = params, dependencies = deps)
+    end
+    sequence() = sequenceFromTOML(sequenceFixture("SimulatedControlSequence.toml"))
+    numSteps(logs) = count(log -> startswith(string(log.message), "CONTROL STEP"), logs)
+    controlledComponent(cont) = components(first(periodicElectricalTxChannels(MPIMeasurements.getControlResult(cont))))[1]
+    function devicesReleased()
+      @test_throws "is not running" MPIMeasurements.currentSample(daq)
+      @test !amp.state
+      @test !su.acPowerEnabled
+      @test tempControl.controlEnabled
+    end
+
+    txCont = newTxCont()
+    @test MPIMeasurements.getRequiredAmplifiers(txCont, sequence()) == [amp]
+
+    @testset "Converges" begin
+      logs, cont = collect_test_logs(() -> controlTx(txCont, sequence()))
+      @test cont isa MPIMeasurements.CrossCouplingControlSequence
+      @test numSteps(logs) == 2
+      # Forward calibration: 5 mT × 0.1 V/mT = 0.5 V
+      component = controlledComponent(cont)
+      @test component.amplitude[1] ≈ 0.492534u"V" rtol = 1e-5
+      @test component.phase[1] ≈ -0.00714032u"rad" rtol = 1e-5
+      @test txCont.controlResults["tx_main"][25000.0] ≈ (98.5044 - 0.703365im)u"V/T" rtol = 1e-5
+      devicesReleased()
+    end
+
+    @testset "Second control starts from the cached calibration" begin
+      logs, cont = collect_test_logs(() -> controlTx(txCont, sequence()))
+      @test numSteps(logs) == 1
+      @test controlledComponent(cont).amplitude[1] ≈ 0.492534u"V" rtol = 1e-5
+      devicesReleased()
+    end
+
+    @testset "Too few control steps" begin
+      txCont = newTxCont(maxControlSteps = 1)
+      @test_throws "could not reach a stable field after 1 steps" collect_test_logs(() -> controlTx(txCont, sequence()))
+      @test isempty(txCont.controlResults)
+      devicesReleased()
+    end
+
+    @testset "Initial guess above the voltage limit" begin
+      # 12 mT × 0.1 V/mT exceeds the limit of 1 V of tx_main
+      dict = loadFixtureDict("SimulatedControlSequence.toml")
+      dict["Fields"]["df"]["tx_main"]["c1"]["amplitude"] = ["0.012T"]
+      @test_throws "Initial guess for the controller already exceeds" collect_test_logs(() -> controlTx(newTxCont(), sequenceFromDict(dict)))
+      @test !amp.state
+    end
+  end
+
+  close(simulatedScanner)
+end
+
 @testitem "DC search step" begin
   @testset "DC search step" begin
     step = MPIMeasurements.dcSearchStep

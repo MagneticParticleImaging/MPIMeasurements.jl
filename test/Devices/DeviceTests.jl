@@ -140,7 +140,7 @@
       @test sinkImpedance(daq, "tx_main") == SINK_HIGH
       @test isWaveformAllowed(daq, "tx_main", WAVEFORM_SINE)
       @test feedbackChannelID(daq, "tx_main") == "feedback_main"
-      @test MPIMeasurements.feedbackTransferFunction(daq, "tx_main")(25e3) ≈ 10.0u"mT/V"
+      @test MPIMeasurements.feedbackTransferFunction(daq, "tx_main")(25e3) ≈ 0.1u"V/mT"
       @test calibration(daq, "tx_main", 25e3) ≈ 0.1u"V/mT"
       @test numTxChannelsActive(daq) == 1
 

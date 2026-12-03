@@ -105,6 +105,7 @@ Other:
 - frequencies in a `calibration`/`transferFunction` table in the Scanner.toml can be given with a unit (e.g. `"25 kHz"`); numbers without unit are in Hz, angular frequencies such as `"1 rad/s"` or `"60 rpm"` are not possible
 - added verification of valid decimations to `RedPitayaDAQ`
 - the `SimpleSimulatedDAQ` runs the measurement protocols: it produces frames at once or with the delay `frameDelay` per frame, and its time runs `speedUp` times faster than the wall-clock time
+- the `SimpleSimulatedDAQ` runs the control loop of the `TxDAQController`: it accepts drive-field amplitudes in volts, and as on the Red Pitaya its reference channels are those of all configured Tx channels, independent of the sequence
 - `waitForMeasurement(daq)` and `inMeasurement(daq)` tell whether the running sequence has reached its measurement part, for every DAQ
 - the setup and reference drive time of the `SimulatedRobot` is set by the parameter `waitTime` (default 0.5 s)
 

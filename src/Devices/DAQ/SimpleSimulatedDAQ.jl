@@ -32,8 +32,8 @@ Base.@kwdef mutable struct SimpleSimulatedDAQ <: AbstractDAQ
   divider::Union{Array{Int64, 2}, Missing} = missing
   "Applied drive field phase."
   phase::Union{Array{typeof(1.0u"rad"), 3}, Missing} = missing
-  "Applied drive field voltage."
-  amplitude::Union{Array{typeof(1.0u"T"), 3}, Array{typeof(1.0u"V"), 3}, Missing} = missing
+  "Applied drive field amplitude."
+  amplitude::Union{Array{typeof(1.0u"T"), 3}, Missing} = missing
   "Waveform type: sine, triangle or custom"
   waveform::Union{Array{Waveform, 2}, Missing} = missing
 
@@ -89,7 +89,6 @@ function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   end
 
   # Initialize fields
-  daq.refChanIDs = String[]
   numChannels_ = length(channels)
   numComponents_ = length([component for channel in periodicChannels for component in channel.components])
   daq.divider = zeros(Int64, (numComponents_, numChannels_))
@@ -101,21 +100,18 @@ function setupTx(daq::SimpleSimulatedDAQ, sequence::Sequence)
     scannerChannel = daq.params.channels[channel.id]
     channelMapping = scannerChannel.channelIdx # Switch to getter?
 
-    # Activate corresponding receive channels
-    if !isnothing(scannerChannel.feedbackChannelID)
-      feedbackChannelID = scannerChannel.feedbackChannelID
-      scannerFeedbackChannel = daq.params.channels[feedbackChannelID]
-      feedbackChannelIdx = scannerFeedbackChannel.channelIdx # Switch to getter?
-      push!(daq.refChanIDs, feedbackChannelID)
-      daq.rxChannelIDMapping[feedbackChannelID] = feedbackChannelIdx
-    end
-
     componentIndex = 1
     for component in channel.components
       daq.divider[componentIndex, channelMapping, 1] = component.divider
       daq.phase[componentIndex, channelMapping, 1] = component.phase[1] # Only one period is allowed for now
       daq.waveform[componentIndex, channelMapping] = component.waveform # Only one period is allowed for now
-      daq.amplitude[componentIndex, channelMapping, 1] = component.amplitude[1] # Only one period is allowed for now
+      amplitude_ = component.amplitude[1] # Only one period is allowed for now
+      if dimension(amplitude_) == dimension(u"V")
+        # Voltages (e.g. from the TxDAQController) become fields with the magnitude of the calibration
+        f = ustrip(u"Hz", daq.baseFrequency / component.divider)
+        amplitude_ = amplitude_ / abs(calibration(daq, scannerChannel, f))
+      end
+      daq.amplitude[componentIndex, channelMapping, 1] = amplitude_
       componentIndex += 1
     end
   end
@@ -131,6 +127,13 @@ function setupRx(daq::SimpleSimulatedDAQ, sequence::Sequence)
     scannerChannel = daq.params.channels[channel.id]
     push!(daq.rxChanIDs, channel.id)
     daq.rxChannelIDMapping[channel.id] = scannerChannel.channelIdx
+  end
+
+  # As on the Red Pitaya, the reference channels follow from the configuration, not from the sequence
+  txChannels = [channel for channel in Base.values(daq.params.channels) if channel isa DAQTxChannelParams]
+  daq.refChanIDs = unique(filter!(!isnothing, feedbackChannelID.(txChannels)))
+  for id in daq.refChanIDs
+    daq.rxChannelIDMapping[id] = daq.params.channels[id].channelIdx
   end
 end
 
@@ -205,8 +208,10 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
   uMeas = zeros(daq.rxNumSamplingPoints, length(daq.rxChanIDs), numPeriods)u"V"
   uRef = zeros(daq.rxNumSamplingPoints, length(daq.refChanIDs), numPeriods)u"V"
 
+  # Without receive channels (control steps) only the reference channels are simulated
   numSendChannels = size(daq.divider, 2)
-  if numSendChannels != length(daq.rxChanIDs) || numSendChannels != length(daq.refChanIDs)
+  measure = !isempty(daq.rxChanIDs)
+  if (measure && numSendChannels != length(daq.rxChanIDs)) || numSendChannels != length(daq.refChanIDs)
     error("For the simple simulated DAQ we assume a matching number of send, feedback and receive channels.")
   end
 
@@ -242,13 +247,7 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
       # Only the magnitude of the calibration is simulated, not its phase
       calib = abs(calibration(daq, sendChannel, ustrip(u"Hz", f)))
 
-      # Work with field for now
-      if dimension(daq.amplitude[1]) == dimension(u"T")
-        factor = 1.0u"T/T"
-      else
-        factor = 1/calib # TODO/JA: figure out how to include change here
-      end
-      Bₘₐₓ = daq.amplitude[componentIdx, sendChannelIdx, 1]*factor
+      Bₘₐₓ = daq.amplitude[componentIdx, sendChannelIdx, 1]
       ϕ = daq.phase[componentIdx, sendChannelIdx, 1]
 
       Bᵢ = Bₘₐₓ.*sin.(2π*f*t.+ϕ) # Desired, ideal field without drift
@@ -263,7 +262,7 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
     end
     
     # Assumes one reference and one measurement channel for each send channel
-    uMeas[:, sendChannelIdx, :] = reshape(uᵣₓ, (daq.rxNumSamplingPoints, 1, numPeriods))
+    measure && (uMeas[:, sendChannelIdx, :] = reshape(uᵣₓ, (daq.rxNumSamplingPoints, 1, numPeriods)))
     uRef[:, sendChannelIdx, :] = reshape(uᵣₑ, (daq.rxNumSamplingPoints, 1, numPeriods))
 
     # Update temperature in simulation controller for further use in e.g. simulated temperature sensors
