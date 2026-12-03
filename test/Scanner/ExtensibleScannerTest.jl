@@ -16,8 +16,18 @@
 
   FlexibleDAQParams(dict::Dict) = params_from_dict(FlexibleDAQParams, dict)
 
+  # Records the calls of the DAQ hooks in their order. Its sequence ends as soon as the trigger is
+  # set, so that `currentSample` is at `finish` for the whole trigger window.
   Base.@kwdef mutable struct FlexibleDAQ <: MPIMeasurements.AbstractDAQ
     MPIMeasurements.@add_device_fields FlexibleDAQParams
+    "Calls of the DAQ hooks; the trigger is recorded as `:softwareTriggerOn` or `:softwareTriggerOff`."
+    calls::Vector{Symbol} = Symbol[]
+    numFrames::Int = 1
+    acquisitionMode::Bool = false
+    trigger::Bool = false
+    interrupted::Threads.Atomic{Bool} = Threads.Atomic{Bool}(false)
+    "If `true`, the producer delivers no frames until it is interrupted."
+    blockProducer::Bool = false
   end
 
   function MPIMeasurements.init(daq::FlexibleDAQ)
@@ -30,10 +40,56 @@
 
   Base.close(daq::FlexibleDAQ) = nothing
 
-  function MPIMeasurements.startTx(daq::FlexibleDAQ)
+  function MPIMeasurements.setup(daq::FlexibleDAQ, sequence::MPIMeasurements.Sequence)
+    push!(daq.calls, :setup)
+    daq.numFrames = MPIMeasurements.acqNumFrames(sequence) * MPIMeasurements.acqNumFrameAverages(sequence)
   end
 
-  function MPIMeasurements.stopTx(daq::FlexibleDAQ)
+  function MPIMeasurements.enterAcquisitionMode(daq::FlexibleDAQ)
+    push!(daq.calls, :enterAcquisitionMode)
+    daq.interrupted[] = false
+    daq.acquisitionMode = true
+  end
+
+  function MPIMeasurements.softwareTrigger!(daq::FlexibleDAQ, on::Bool)
+    push!(daq.calls, on ? :softwareTriggerOn : :softwareTriggerOff)
+    on && !daq.acquisitionMode && error("The flexible DAQ is not in its acquisition mode.")
+    daq.trigger = on
+  end
+
+  function MPIMeasurements.enterConfigurationMode(daq::FlexibleDAQ)
+    push!(daq.calls, :enterConfigurationMode)
+    daq.trigger && error("The trigger of the flexible DAQ is still on.")
+    daq.acquisitionMode = false
+  end
+
+  numSamples(daq::FlexibleDAQ) = daq.numFrames * daq.params.samplesPerPeriod
+  MPIMeasurements.getTiming(daq::FlexibleDAQ) = (start = 0, down = numSamples(daq), finish = numSamples(daq))
+  MPIMeasurements.currentSample(daq::FlexibleDAQ) = daq.trigger ? numSamples(daq) : error("The sequence of the flexible DAQ is not running.")
+  MPIMeasurements.sampleRate(daq::FlexibleDAQ) = uconvert(u"Hz", daq.params.samplesPerPeriod * daq.params.sendFrequency)
+
+  function MPIMeasurements.rampDown(daq::FlexibleDAQ)
+    push!(daq.calls, :rampDown)
+    return MPIMeasurements.currentSample(daq)
+  end
+
+  MPIMeasurements.channelType(daq::FlexibleDAQ) = Array{Float32, 4}
+
+  function MPIMeasurements.startProducer(channel::Channel, daq::FlexibleDAQ, numFrames)
+    push!(daq.calls, :startProducer)
+    for _ in 1:numFrames
+      while daq.blockProducer && !daq.interrupted[]
+        sleep(0.001)
+      end
+      daq.interrupted[] && error("The producer of the flexible DAQ was interrupted.")
+      put!(channel, zeros(Float32, daq.params.samplesPerPeriod, 1, 1, 1))
+    end
+    return nothing
+  end
+
+  function MPIMeasurements.interruptProducer(daq::FlexibleDAQ)
+    push!(daq.calls, :interruptProducer)
+    daq.interrupted[] = true
   end
 
   function MPIMeasurements.setTxParams(daq::FlexibleDAQ, amplitude, phase; postpone=false)

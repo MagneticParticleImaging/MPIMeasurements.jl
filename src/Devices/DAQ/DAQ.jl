@@ -214,8 +214,6 @@ end
 #include("Plotting.jl")
 #include("Parameters.jl")
 
-@mustimplement startTx(daq::AbstractDAQ)
-@mustimplement stopTx(daq::AbstractDAQ)
 @mustimplement setTxParams(daq::AbstractDAQ, sequence::Sequence)
 @mustimplement currentFrame(daq::AbstractDAQ)
 @mustimplement readData(daq::AbstractDAQ, startFrame, numFrames)
@@ -224,15 +222,91 @@ end
 
 @mustimplement setSequenceParams(daq::AbstractDAQ, sequence::Sequence) # Needs to be able to update seqeuence parameters
 @mustimplement prepareSequence(daq::AbstractDAQ, sequence::Sequence) # Sequence can be prepared before started
-@mustimplement endSequence(daq::AbstractDAQ, endValue) # Sequence can be ended outside of producer
 @mustimplement prepareTx(daq::AbstractDAQ, sequence::Sequence; allowControlLoop = true) # Tx can be set outside of producer
-# Producer prepares a proper sequence if allowed too, then starts it and writes the resulting chunks to the channel
+
+#### Trigger window ####
+# A trigger window is one run of the sequence set up by `setup`: `enterAcquisitionMode`, trigger
+# on, the sequence runs while a producer reads its data, trigger off, `enterConfigurationMode`.
+# Outside of a trigger window the DAQ is in its configuration mode.
+
+"""
+    setup(daq::AbstractDAQ, sequence::Sequence)
+
+Configure receive and transmit channels, calibration and timing of the DAQ for `sequence`. Only
+called outside of a trigger window.
+"""
+@mustimplement setup(daq::AbstractDAQ, sequence::Sequence)
+
+"""
+    enterAcquisitionMode(daq::AbstractDAQ)
+
+Make the DAQ ready to run the sequence of the last [`setup`](@ref) as soon as the trigger is set.
+"""
+function enterAcquisitionMode end
+@mustimplement enterAcquisitionMode(daq::AbstractDAQ)
+
+"""
+    enterConfigurationMode(daq::AbstractDAQ)
+
+Return to the configuration mode once the trigger is off. Returns when the sequence has stopped,
+can be called more than once and does not change the trigger. Afterwards, `currentSample` throws
+an error that contains "is not running".
+"""
+function enterConfigurationMode end
+@mustimplement enterConfigurationMode(daq::AbstractDAQ)
+
+"""
+    softwareTrigger!(daq::AbstractDAQ, on::Bool)
+
+Set (`true`) or remove (`false`) the trigger of the DAQ itself. Removing it stops the sequence
+immediately, without ramp. The default throws, for DAQs that only run on an external trigger.
+"""
+softwareTrigger!(daq::AbstractDAQ, on::Bool) = error("The DAQ `$(deviceID(daq))` of type $(typeof(daq)) has no software trigger.")
+
+"""
+    triggerSource(daq::AbstractDAQ)
+
+Return `:internal` if the DAQ runs its sequences on [`softwareTrigger!`](@ref), or `:external` if
+it waits for a trigger signal from outside. The default is `:internal`.
+"""
+triggerSource(daq::AbstractDAQ) = :internal
+
+"""
+    startTx(daq::AbstractDAQ; isControlStep = false)
+
+Start a trigger window: [`enterAcquisitionMode`](@ref), then set the software trigger. A DAQ with a
+counter trigger does not use it for a control step (`isControlStep = true`).
+"""
+function startTx(daq::AbstractDAQ; isControlStep = false)
+  enterAcquisitionMode(daq)
+  softwareTrigger!(daq, true)
+end
+
+"""
+    stopTx(daq::AbstractDAQ)
+
+End a trigger window: remove the software trigger, then [`enterConfigurationMode`](@ref).
+"""
+function stopTx(daq::AbstractDAQ)
+  softwareTrigger!(daq, false)
+  enterConfigurationMode(daq)
+end
+
+"""
+    endSequence(daq::AbstractDAQ, endSample)
+
+Wait until `currentSample(daq)` has reached `endSample`, then [`stopTx`](@ref).
+"""
+function endSequence(daq::AbstractDAQ, endSample)
+  waitForSample(daq, endSample)
+  stopTx(daq)
+end
 
 """
     getTiming(daq::AbstractDAQ)
 
 Return the timing of the prepared sequence as the named tuple `(start, down, finish)` of sample
-positions counted from `startTx`: the fields ramp up from `0` to `start`, the measurement runs
+positions counted from the trigger: the fields ramp up from `0` to `start`, the measurement runs
 from `start` to `down` and the fields ramp down from `down` to `finish`.
 """
 function getTiming end
@@ -241,19 +315,46 @@ function getTiming end
 """
     currentSample(daq::AbstractDAQ)
 
-Return the number of samples since `startTx`.
+Return the number of samples since the trigger. Throws an error that contains "is not running"
+when the DAQ has no running sequence.
 """
 function currentSample end
 @mustimplement currentSample(daq::AbstractDAQ)
 
 """
+    sampleRate(daq::AbstractDAQ)
+
+Return the number of samples per second in which [`getTiming`](@ref) and [`currentSample`](@ref)
+count, for the sequence of the last [`setup`](@ref).
+"""
+function sampleRate end
+@mustimplement sampleRate(daq::AbstractDAQ)
+
+"""
+    windowDuration(daq::AbstractDAQ)
+
+Return the duration of a trigger window for the sequence of the last [`setup`](@ref), including
+the ramps.
+"""
+windowDuration(daq::AbstractDAQ) = upreferred(getTiming(daq).finish / sampleRate(daq))
+
+"""
     rampDown(daq::AbstractDAQ)
 
 Ramp down the fields of the running sequence before its regular end, wait until the ramp-down
-is done and return the reached sample position.
+is done and return the reached sample position. Also returns once the trigger is off, throws if
+the DAQ does not respond and may run in parallel to the producer in another task.
 """
 function rampDown end
 @mustimplement rampDown(daq::AbstractDAQ)
+
+# Polls `currentSample`; the `sleep` lets other tasks run and ends the wait with the error of
+# `currentSample` once the sequence is stopped or the DAQ does not respond.
+function waitForSample(daq::AbstractDAQ, sample)
+  while currentSample(daq) < sample
+    sleep(0.01)
+  end
+end
 
 """
     waitForMeasurement(daq::AbstractDAQ)
@@ -261,12 +362,15 @@ function rampDown end
 Wait until the running sequence has reached its measurement part, i.e. `currentSample(daq)` has
 reached the `start` of [`getTiming`](@ref).
 """
-function waitForMeasurement(daq::AbstractDAQ)
-  start = getTiming(daq).start
-  while currentSample(daq) < start
-    sleep(0.01)
-  end
-end
+waitForMeasurement(daq::AbstractDAQ) = waitForSample(daq, getTiming(daq).start)
+
+"""
+    waitForSequenceEnd(daq::AbstractDAQ)
+
+Wait until the running sequence has ended including its ramp-down, i.e. `currentSample(daq)` has
+reached the `finish` of [`getTiming`](@ref).
+"""
+waitForSequenceEnd(daq::AbstractDAQ) = waitForSample(daq, getTiming(daq).finish)
 
 """
     inMeasurement(daq::AbstractDAQ)
@@ -434,7 +538,27 @@ end
 # turns them into frames containing all receive channels of the DAQ (samples × channels ×
 # periods × frames) and pushes these frames to its target `buffer`. A `FrameSplitterBuffer`
 # separates the measurement and reference channels of the frames with `retrieveMeasAndRef!`.
-@mustimplement startProducer(channel::Channel, daq::AbstractDAQ, numFrames; isControlStep) # Starts Tx, writes the measured data to the channel and returns the sample position at which the sequence ends
+
+"""
+    startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
+
+Write the receive data of `numFrames` frames of the running sequence to `channel` in chunks of
+type `channelType(daq)`; return `nothing` once all frames are written. Does not start Tx and
+does not start a task.
+"""
+function startProducer end
+@mustimplement startProducer(channel::Channel, daq::AbstractDAQ, numFrames)
+
+"""
+    interruptProducer(daq::AbstractDAQ)
+
+Make a running [`startProducer`](@ref) return or throw within bounded time. Only called once the
+sequence is ramped down or its data is no longer needed, so it may stop the sequence. After the
+next [`enterConfigurationMode`](@ref) the DAQ is fully usable again.
+"""
+function interruptProducer end
+@mustimplement interruptProducer(daq::AbstractDAQ)
+
 @mustimplement channelType(daq::AbstractDAQ) # What is written to the channel
 @mustimplement AsyncBuffer(buffer::StorageBuffer, daq::AbstractDAQ) # Buffer structure that contains channel elements
 @mustimplement push!(buffer::AsyncBuffer, chunk) # Adds channel element to buffer, pushes complete frames to the target and returns the result of that push
@@ -442,10 +566,22 @@ end
 # Splits frames with all receive channels into the measurement and the reference channels and returns both
 retrieveMeasAndRef!(frames, daq::AbstractDAQ) = error(typeof(daq), " must implement retrieveMeasAndRef!")
 
+# Starts Tx, writes the data of all frames of `sequence` to `channel` and returns the sample
+# position at which the sequence ends; stops Tx if producing fails
 function asyncProducer(channel::Channel, daq::AbstractDAQ, sequence::Sequence; isControlStep=false)
   numFrames = acqNumFrames(sequence) * acqNumFrameAverages(sequence)
-  endSample = startProducer(channel, daq, numFrames, isControlStep=isControlStep)
-  return endSample
+  startTx(daq; isControlStep)
+  try
+    startProducer(channel, daq, numFrames)
+  catch
+    try
+      stopTx(daq)
+    catch e
+      @error "Could not stop Tx after the producer failed" exception=(e, catch_backtrace())
+    end
+    rethrow()
+  end
+  return getTiming(daq).finish
 end
 
 include("RedPitayaDAQ.jl")

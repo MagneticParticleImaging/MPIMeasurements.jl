@@ -13,6 +13,8 @@ Base.@kwdef struct SimpleSimulatedDAQParams <: DAQParams
   speedUp::Float64 = 1.0
   "Wall-clock time the producer waits before simulating each frame."
   frameDelay::typeof(1.0u"s") = 0.0u"s"
+  "Simulated duration of the ramp-up before and of the ramp-down after the measurement."
+  rampTime::typeof(1.0u"s") = 0.0u"s"
 end
 
 "Create the params struct from a dict. Typically called during scanner instantiation."
@@ -37,10 +39,19 @@ Base.@kwdef mutable struct SimpleSimulatedDAQ <: AbstractDAQ
   "Waveform type: sine, triangle or custom"
   waveform::Union{Array{Waveform, 2}, Missing} = missing
 
-  "Value of `time_ns()` at `startTx`; `nothing` while Tx is stopped."
+  "Value of `time_ns()` when the trigger was set; `nothing` while the trigger is off."
   txStart::Union{UInt64, Nothing} = nothing
+  "Whether the DAQ is in its acquisition mode, see `enterAcquisitionMode`."
+  acquisitionMode::Bool = false
+  "Set by `interruptProducer`, reset by `enterAcquisitionMode`."
+  interrupted::Threads.Atomic{Bool} = Threads.Atomic{Bool}(false)
 
-  
+  # Simulated faults, for tests of the error handling
+  "The producer throws when it reaches this frame; `nothing` for no error."
+  failAtFrame::Union{Int64, Nothing} = nothing
+  "If `false`, the DAQ does not respond: the producer delivers no frames until it is interrupted, and the other commands throw. The trigger still works."
+  responding::Bool = true
+
   "Number of periods within a frame."
   numPeriodsPerFrame::Int64 = 1
   "Number of samples per period."
@@ -137,36 +148,71 @@ function setupRx(daq::SimpleSimulatedDAQ, sequence::Sequence)
   end
 end
 
-function startTx(daq::SimpleSimulatedDAQ)
-  daq.txStart = time_ns()
+checkResponding(daq::SimpleSimulatedDAQ) = daq.responding || error("The simple simulated DAQ `$(deviceID(daq))` does not respond.")
+
+function enterAcquisitionMode(daq::SimpleSimulatedDAQ)
+  checkResponding(daq)
+  daq.interrupted[] = false
+  daq.acquisitionMode = true
 end
 
-function stopTx(daq::SimpleSimulatedDAQ)
-  daq.txStart = nothing
+function softwareTrigger!(daq::SimpleSimulatedDAQ, on::Bool)
+  if on
+    daq.acquisitionMode || error("The simple simulated DAQ `$(deviceID(daq))` is not in its acquisition mode.")
+    daq.txStart = time_ns()
+  else
+    daq.txStart = nothing
+  end
 end
 
-# The sequence has no ramps, its measurement covers all frames
+function enterConfigurationMode(daq::SimpleSimulatedDAQ)
+  checkResponding(daq)
+  isnothing(daq.txStart) || error("The trigger of the simple simulated DAQ `$(deviceID(daq))` is still on.")
+  daq.acquisitionMode = false
+end
+
+interruptProducer(daq::SimpleSimulatedDAQ) = daq.interrupted[] = true
+
+# Duration of one period as in `readDataPeriods`
+periodDuration(daq::SimpleSimulatedDAQ) = lcm(daq.divider) / daq.baseFrequency
+
+# Counts in wall-clock time, i.e. faster by `speedUp` than the simulated time
+sampleRate(daq::SimpleSimulatedDAQ) = uconvert(u"Hz", daq.rxNumSamplingPoints * daq.params.speedUp / periodDuration(daq))
+
+rampSamples(daq::SimpleSimulatedDAQ) = ceil(Int64, ustrip(NoUnits, daq.params.rampTime / periodDuration(daq)) * daq.rxNumSamplingPoints)
+
+# The measurement covers all frames, between the ramps of `rampTime`
 function getTiming(daq::SimpleSimulatedDAQ)
   numSamples = daq.numFrames * daq.numPeriodsPerFrame * daq.rxNumSamplingPoints
-  return (start = 0, down = numSamples, finish = numSamples)
+  ramp = rampSamples(daq)
+  return (start = ramp, down = ramp + numSamples, finish = 2ramp + numSamples)
+end
+
+function samplesSince(daq::SimpleSimulatedDAQ, txStart::UInt64)
+  simulatedTime = (time_ns() - txStart) * u"ns" * daq.params.speedUp
+  return floor(Int64, ustrip(NoUnits, simulatedTime / periodDuration(daq)) * daq.rxNumSamplingPoints)
 end
 
 function currentSample(daq::SimpleSimulatedDAQ)
-  isnothing(daq.txStart) && error("Tx of the simple simulated DAQ `$(deviceID(daq))` is not running.")
-  simulatedTime = (time_ns() - daq.txStart) * u"ns" * daq.params.speedUp
-  # Period length as in `readDataPeriods`
-  cycle = lcm(daq.divider) / daq.baseFrequency
-  return floor(Int64, ustrip(NoUnits, simulatedTime / cycle) * daq.rxNumSamplingPoints)
+  checkResponding(daq)
+  txStart = daq.txStart
+  isnothing(txStart) && error("Tx of the simple simulated DAQ `$(deviceID(daq))` is not running.")
+  return samplesSince(daq, txStart)
 end
 
-function endSequence(daq::SimpleSimulatedDAQ, endSample)
-  while currentSample(daq) < endSample
+# The ramp-down takes `rampTime` from the current sample, at most until the regular end
+function rampDown(daq::SimpleSimulatedDAQ)
+  current = currentSample(daq)
+  rampEnd = max(current, min(current + rampSamples(daq), getTiming(daq).finish))
+  while current < rampEnd
     sleep(0.001)
+    checkResponding(daq)
+    txStart = daq.txStart
+    isnothing(txStart) && break # The trigger is off, the sequence has stopped
+    current = samplesSince(daq, txStart)
   end
-  stopTx(daq)
+  return min(current, rampEnd)
 end
-
-rampDown(daq::SimpleSimulatedDAQ) = currentSample(daq)
 
 function setTxParams(daq::SimpleSimulatedDAQ, Γ; postpone=false)
 # Needs to update period and frame
@@ -280,25 +326,24 @@ end
 # The producer writes frames with all receive channels, each at the index of its scanner channel
 channelType(daq::SimpleSimulatedDAQ) = Array{Float32, 4}
 
-function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames; isControlStep = false)
+function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames)
   rxIdx = channelIdx(daq, daq.rxChanIDs)
   refIdx = channelIdx(daq, daq.refChanIDs)
-  startTx(daq)
-  try
-    for frame in 1:numFrames
-      iszero(daq.params.frameDelay) || sleep(ustrip(u"s", daq.params.frameDelay))
-      uMeas, uRef, _ = readData(daq, frame, 1)
-      frames = zeros(Float32, daq.rxNumSamplingPoints, maximum([rxIdx; refIdx]), daq.numPeriodsPerFrame, 1)
-      frames[:, rxIdx, :, :] = ustrip.(u"V", uMeas)
-      frames[:, refIdx, :, :] = ustrip.(u"V", uRef)
-      put!(channel, frames)
+  for frame in 1:numFrames
+    deadline = time() + ustrip(u"s", daq.params.frameDelay)
+    # A DAQ that does not respond delivers nothing until the producer is interrupted
+    while !daq.interrupted[] && (time() < deadline || !daq.responding)
+      sleep(0.001)
     end
-  catch
-    # Without an end sample, `asyncProducer` does not end the sequence
-    stopTx(daq)
-    rethrow()
+    daq.interrupted[] && error("The producer of the simple simulated DAQ `$(deviceID(daq))` was interrupted.")
+    frame == daq.failAtFrame && error("Simulated communication error of the DAQ `$(deviceID(daq))` at frame $frame.")
+    uMeas, uRef, _ = readData(daq, frame, 1)
+    frames = zeros(Float32, daq.rxNumSamplingPoints, maximum([rxIdx; refIdx]), daq.numPeriodsPerFrame, 1)
+    frames[:, rxIdx, :, :] = ustrip.(u"V", uMeas)
+    frames[:, refIdx, :, :] = ustrip.(u"V", uRef)
+    put!(channel, frames)
   end
-  return getTiming(daq).finish
+  return nothing
 end
 
 struct SimpleSimulatedAsyncBuffer <: AsyncBuffer

@@ -38,7 +38,9 @@ end
     @testset "Producer" begin
       @test MPIMeasurements.channelType(daq) == Array{Float32, 4}
       channel = Channel{MPIMeasurements.channelType(daq)}(32)
-      @test MPIMeasurements.startProducer(channel, daq, 6) == numSamples
+      MPIMeasurements.startTx(daq)
+      @test isnothing(MPIMeasurements.startProducer(channel, daq, 6))
+      MPIMeasurements.stopTx(daq)
       close(channel)
       frames = collect(channel)
       # rx_main and feedback_main are the channels 1 and 2 of the DAQ
@@ -59,14 +61,17 @@ end
       @test size(data) == (625, 1, 2, 3)
       @test data[:, :, :, 3] ≈ (frames[5][:, 1:1, :, 1] + frames[6][:, 1:1, :, 1]) / 2
 
-      # Tx is stopped if producing fails
+      # The error of a closed channel reaches the caller, which stops Tx
       closedChannel = Channel{MPIMeasurements.channelType(daq)}(1)
       close(closedChannel)
+      MPIMeasurements.startTx(daq)
       @test_throws InvalidStateException MPIMeasurements.startProducer(closedChannel, daq, 1)
-      @test_throws "is not running" MPIMeasurements.currentSample(daq)
+      MPIMeasurements.stopTx(daq)
 
       setDAQParams!(daq; frameDelay = 0.01u"s")
+      MPIMeasurements.startTx(daq)
       @test (@elapsed MPIMeasurements.startProducer(Channel{MPIMeasurements.channelType(daq)}(32), daq, 6)) >= 0.06
+      MPIMeasurements.stopTx(daq)
       setDAQParams!(daq; frameDelay = 0.0u"s")
     end
 

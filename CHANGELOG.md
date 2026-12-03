@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### DAQ interface: trigger windows (breaking for DAQ implementations)
+- a DAQ now implements the hooks of a trigger window: `enterAcquisitionMode`,
+  `softwareTrigger!`, `enterConfigurationMode`, `interruptProducer` and `sampleRate`.
+  `triggerSource` (default `:internal`) is optional. `startTx` and `stopTx` are no longer
+  implemented per DAQ; they run these hooks.
+- breaking: `startProducer(channel, daq, numFrames)` no longer starts Tx, has no `isControlStep`
+  keyword and returns `nothing`. `asyncProducer` starts Tx, returns the end sample of the
+  sequence as before and stops Tx if the producer fails.
+- `endSequence`, `waitForMeasurement` and the new `waitForSequenceEnd` and `windowDuration`
+  work for every DAQ. The waits of the Red Pitaya (`endSequence`, `rampDown`) no longer keep a
+  CPU core busy.
+- `RedPitayaDAQ`: `interruptProducer` closes the connections, which ends a blocking read; the
+  next `stopTx` or `setup` connects again. The new function `enableCounterTrigger!` requests
+  the counter trigger for the next trigger window.
+- `SimpleSimulatedDAQ`: the new parameter `rampTime` adds ramps to its sequence, `rampDown`
+  waits for the ramp, and the fields `failAtFrame` and `responding` simulate communication
+  errors for tests.
+
 ### Protocol helpers
 - the new function `protocolOffsetChannels(sequence)` returns all
   `ProtocolOffsetElectricalChannel`s of a sequence.

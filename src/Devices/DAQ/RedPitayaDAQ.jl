@@ -109,6 +109,8 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
   referenceCounter::Integer = 0
   "Samples prior to acquisition for the counter trigger"
   presamples::Integer = 0
+  "Whether the next trigger window uses the counter trigger, see `enableCounterTrigger!`"
+  counterTriggerRequested::Bool = false
 end
 
 function _init(daq::RedPitayaDAQ)
@@ -523,15 +525,6 @@ function createEnableLUT!(enableLut::Array{Bool}, start, channelMapping)
   return enableLut
 end
 
-function endSequence(daq::RedPitayaDAQ, endSample)
-  wp = currentWP(daq.rpc)
-  # Wait for sequence to finish
-  while wp < endSample
-    wp = currentWP(daq.rpc)
-  end
-  stopTx(daq)
-end
-
 function getTiming(daq::RedPitayaDAQ)
   # TODO How to signal end of sequences without any LUTs
   timing = seqTiming(daq.acqSeq[1])
@@ -548,6 +541,7 @@ function rampDown(daq::RedPitayaDAQ)
     end
   end
   while !rampDownDone(daq.rpc)
+    sleep(0.01)
   end
   return currentWP(daq.rpc)
 end
@@ -995,13 +989,12 @@ function frameAverageBufferSize(daq::RedPitayaDAQ, frameAverages)
   return samplesPerPeriod(daq.rpc), length(daq.rxChanIDs), periodsPerFrame(daq.rpc), frameAverages
 end
 
-function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames; isControlStep=false)
+function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames)
   # TODO How to signal end of sequences without any LUTs
   timing = nothing
   if !isnothing(daq.acqSeq)
     timing = getTiming(daq)
   end
-  startTx(daq, isControlStep=isControlStep)
 
   samplesPerFrame = samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc)
   startSample = timing.start
@@ -1033,7 +1026,7 @@ function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames; isControl
     rethrow(e)
   end
   @debug "Pipeline finished"
-  return timing.finish
+  return nothing
 end
 
 
@@ -1209,28 +1202,53 @@ end
 # Starts both tx and rx in the case of the Red Pitaya since both are entangled by the master trigger.
 function startTx(daq::RedPitayaDAQ; isControlStep=false)
   if usesCounterTrigger(daq) && !isControlStep
+    enableCounterTrigger!(daq)
+  end
+  enterAcquisitionMode(daq)
+  softwareTrigger!(daq, true)
+end
+
+export enableCounterTrigger!
+"""
+    enableCounterTrigger!(daq::RedPitayaDAQ)
+
+Use the counter trigger in the next trigger window: the sequence starts once the counter at the
+configured source channel reaches `referenceCounter(daq)`. Only effective with an internal trigger.
+"""
+enableCounterTrigger!(daq::RedPitayaDAQ) = daq.counterTriggerRequested = true
+
+function enterAcquisitionMode(daq::RedPitayaDAQ)
+  if daq.counterTriggerRequested
     counterTrigger_enabled!(daq.rpc, true)
     counterTrigger_referenceCounter!(daq.rpc, daq.referenceCounter)
     counterTrigger_presamples!(daq.rpc, daq.presamples)
   else
     counterTrigger_enabled!(daq.rpc, false)
   end
-
   serverMode!(daq.rpc, ACQUISITION)
-  masterTrigger!(daq.rpc, true)
-
-  if usesCounterTrigger(daq) && !isControlStep
-    @info "Arming trigger"
-    counterTrigger_arm!(daq.rpc)
-  end
-
-  @debug "Started tx"
 end
 
-function stopTx(daq::RedPitayaDAQ)
-  if masterTrigger(daq.rpc)
+function softwareTrigger!(daq::RedPitayaDAQ, on::Bool)
+  if on
+    masterTrigger!(daq.rpc, true)
+    if daq.counterTriggerRequested
+      @info "Arming trigger"
+      counterTrigger_arm!(daq.rpc)
+    end
+    @debug "Started tx"
+  elseif masterTrigger(daq.rpc)
     masterTrigger!(daq.rpc, false) # only deactivate trigger if it is currently active
   end
+end
+
+triggerSource(daq::RedPitayaDAQ) = daq.params.triggerMode == ALL_INTERNAL ? :internal : :external
+
+sampleRate(daq::RedPitayaDAQ) = 125.0u"MHz" / decimation(daq)
+
+function enterConfigurationMode(daq::RedPitayaDAQ)
+  # Connections closed by `interruptProducer`; the server keeps its FPGA settings, the next
+  # `setup` sets sequence and calibration
+  RedPitayaDAQServer.connect(daq.rpc)
   execute!(daq.rpc) do batch
     @add_batch batch serverMode!(daq.rpc, CONFIGURATION)
     for channel in 1:2*length(daq.rpc)
@@ -1241,8 +1259,20 @@ function stopTx(daq::RedPitayaDAQ)
 
   # We just always make sure to disable the counter trigger
   counterTrigger_enabled!(daq.rpc, false)
+  daq.counterTriggerRequested = false
 
   @debug "Stopped tx"
+end
+
+# Closing the sockets is the only way to end a blocking read on the data socket
+function interruptProducer(daq::RedPitayaDAQ)
+  for rp in daq.rpc
+    if rp.isConnected
+      close(rp.socket)
+      close(rp.dataSocket)
+      rp.isConnected = false
+    end
+  end
 end
 
 function clearTx!(daq::RedPitayaDAQ)
