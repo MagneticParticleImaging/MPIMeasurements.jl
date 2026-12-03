@@ -216,7 +216,6 @@ end
 
 @mustimplement setTxParams(daq::AbstractDAQ, sequence::Sequence)
 @mustimplement currentFrame(daq::AbstractDAQ)
-@mustimplement readDataPeriods(daq::AbstractDAQ, startPeriod, numPeriods)
 @mustimplement refToField(daq::AbstractDAQ, d::Int64)
 
 @mustimplement setSequenceParams(daq::AbstractDAQ, sequence::Sequence) # Needs to be able to update seqeuence parameters

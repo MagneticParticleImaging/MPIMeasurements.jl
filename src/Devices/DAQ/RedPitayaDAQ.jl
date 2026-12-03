@@ -1478,15 +1478,6 @@ function periodsAsFrames!(daq::RedPitayaDAQ)
   return numPeriods
 end
 
-function readDataPeriods(daq::RedPitayaDAQ, numPeriods, startPeriod, acqNumAverages)
-  u = RedPitayaDAQServer.readPeriods(daq.rpc, startPeriod, numPeriods, acqNumAverages, useCalibration = true)
-
-  uMeas = u[:,channelIdx(daq, daq.rxChanIDs),:]
-  uRef = u[:,channelIdx(daq, daq.refChanIDs),:]
-
-  return uMeas, uRef
-end
-
 numTxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numRxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numTxChannelsActive(daq::RedPitayaDAQ) = numChan(daq.rpc) #TODO: Currently, all available channels are active

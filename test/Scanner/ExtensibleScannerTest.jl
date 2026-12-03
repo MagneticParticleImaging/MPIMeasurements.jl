@@ -103,12 +103,6 @@
       return 1;
   end
 
-  function MPIMeasurements.readDataPeriods(daq::FlexibleDAQ, startPeriod, numPeriods)
-    uMeas=zeros(2,2,2,2)
-    uRef=zeros(2,2,2,2)
-    return uMeas, uRef
-  end
-
   ### / External section
 end
 

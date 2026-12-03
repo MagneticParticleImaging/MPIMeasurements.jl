@@ -42,6 +42,8 @@
   this is too slow.
 - `RedPitayaDAQ`: the new function `periodsAsFrames!` delivers every drive-field period as a
   frame of its own; `MPSMeasurementProtocol` uses it.
+- breaking: `readDataPeriods` is no longer part of the DAQ interface, and `RedPitayaDAQ` no
+  longer has it; `RedPitayaDAQServer.readPeriods` reads single periods directly.
 - fixes: `TemperatureBuffer` no longer throws when a chunk completes several frames at once, and
   `RobotMPIMeasurementProtocol` starts its consumer with the correct arguments.
 
