@@ -21,25 +21,26 @@ function deepsubtypes(type::Type)
   return allSubtypes
 end
 
+concreteTypesCache = Dict{Tuple{Type, String}, Type}()
+
 """
     $(SIGNATURES)
 
 Retrieve the concrete type of a given supertype corresponding to a given string.
 """
-concreteTypesCache = Dict{String, Type}()
 function getConcreteType(supertype_::Type, type::String)
-  if haskey(concreteTypesCache, type)
-    return concreteTypesCache[type]
+  if haskey(concreteTypesCache, (supertype_, type))
+    return concreteTypesCache[(supertype_, type)]
   end
   knownTypes = deepsubtypes(supertype_)
   foundImplementation = nothing
   for Implementation in knownTypes
-    if string(Implementation) == type
+    if string(nameof(Implementation)) == type
       foundImplementation = Implementation
     end
   end
   if !isnothing(foundImplementation)
-    push!(concreteTypesCache, type=>foundImplementation)
+    push!(concreteTypesCache, (supertype_, type)=>foundImplementation)
   end
   return foundImplementation
 end
@@ -72,11 +73,12 @@ function initiateDevices(configDir::AbstractString, devicesParams::Dict{String, 
       dependencies = filter(kv -> in(kv[1], get(params, "dependencies", String[])), devices)
       device = Device(deviceID, params; dependencies = dependencies, robust = robust, configFile = configFile)
  
-      if !isOptional(device) && !isPresent(device)
+      if isnothing(device) || (!isOptional(device) && !isPresent(device))
         @error "The device with ID `$deviceID` should be present but isn't."
       end
-
-      devices[deviceID] = device
+      if !isnothing(device)
+        devices[deviceID] = device
+      end
     else 
       throw(ScannerConfigurationError("The device ID `$deviceID` was not found in the configuration. Please check your configuration."))
     end
@@ -104,7 +106,7 @@ function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies:
     # Find valid device struct
     DeviceImpl = getConcreteType(Device, deviceType)
     if isnothing(DeviceImpl)
-      error("The type implied by the string `$deviceType` could not be retrieved since its device struct was not found.")
+      error("The type implied by the string `$deviceType` could not be retrieved since its device struct was not found. Maybe the type is defined in another package that needs to be loaded first?")
     end
     validateDeviceStruct(DeviceImpl)
 
@@ -125,7 +127,7 @@ function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies:
     if !robust
       rethrow()
     else
-      @warn e
+      @warn "Device $deviceID could not be created!" exception=(e,catch_backtrace())
     end
   end
 
@@ -254,6 +256,12 @@ mutable struct MPIScanner
   end
 end
 
+function Base.show(io::IO, sc::MPIScanner)
+    println(io, "MPIScanner:         $(sc.name)")
+    println(io, "  Config File:      ", sc.configFile)
+    println(io, "  Loaded Devices:   $(String.(keys(sc.devices)))")
+end
+
 function findConfigDir(name::AbstractString)
   for path in scannerConfigurationPath
     configDir = joinpath(path, name)
@@ -327,7 +335,9 @@ end
 function getDevices(scanner::MPIScanner, deviceType::String)
   knownDeviceTypes = deepsubtypes(Device)
   push!(knownDeviceTypes, Device)
-  deviceTypeSearched = knownDeviceTypes[findall(type->string(type)==deviceType, knownDeviceTypes)][1]
+  index = findfirst(type->string(nameof(type))==deviceType, knownDeviceTypes)
+  isnothing(index) && throw(ArgumentError("`$deviceType` is not a known device type."))
+  deviceTypeSearched = knownDeviceTypes[index]
   return getDevices(scanner, deviceTypeSearched)
 end
 function getDevices(scanner::MPIScanner, deviceIDs::Vector{String})
@@ -366,7 +376,7 @@ Retrieve a device of a specific `deviceType` if it can be unambiguously retrieve
 function getDevice(scanner::MPIScanner, deviceType::Type{<:Device})
   devices = getDevices(scanner, deviceType)
   if length(devices) > 1
-    error("The scanner has more than one $(string(deviceType)) device. Therefore, a single $(string(deviceType)) cannot be retrieved unambiguously.")
+    error("The scanner has more than one $(nameof(deviceType)) device. Therefore, a single $(nameof(deviceType)) cannot be retrieved unambiguously.")
   elseif length(devices) == 0
     return nothing
   else
@@ -552,8 +562,4 @@ function getProtocolList(scanner::MPIScanner)
   else
     return String[]
   end
-end
-
-function execute(scanner::MPIScanner, protocol::Protocol)
-  return execute(protocol, scanner.generalParams.protocolThreadID)
 end

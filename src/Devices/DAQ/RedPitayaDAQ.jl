@@ -18,6 +18,8 @@ Base.@kwdef mutable struct RedPitayaDAQParams <: DAQParams
   resetWaittime::typeof(1.0u"s") = 45u"s"
   rampingMode::RampingMode = HOLD
   rampingFraction::Float32 = 1.0
+  "Allow the RP sequence steps to be shortened to avoid wasted time with short ramp times and long steps. Each step is divided into an integer number of equally long steps, chosen such that a ramp wastes at most 0.1 s if possible."
+  allowRampTimeOptimization::Bool = false
   "Flag for using the counter trigger"
   useCounterTrigger::Bool = false
   "Source type of the counter trigger"
@@ -107,9 +109,18 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
   referenceCounter::Integer = 0
   "Samples prior to acquisition for the counter trigger"
   presamples::Integer = 0
+  "Whether the next trigger window uses the counter trigger, see `enableCounterTrigger!`"
+  counterTriggerRequested::Bool = false
+  "Set by `enterAcquisitionMode`, reset by `enterConfigurationMode`."
+  acquisitionMode::Bool = false
 end
 
 function _init(daq::RedPitayaDAQ)
+  # With an external trigger, the FPGA bypasses the counter trigger
+  if daq.params.useCounterTrigger && daq.params.triggerMode != ALL_INTERNAL
+    throw(ScannerConfigurationError("The counter trigger of the DAQ `$(deviceID(daq))` only works with `triggerMode = ALL_INTERNAL`, not with $(daq.params.triggerMode)."))
+  end
+
   # force all calibration transfer functions to be read from disk
   for channelID in keys(daq.params.channels)
     if isa(channel(daq, channelID), DAQTxChannelParams)
@@ -306,7 +317,72 @@ function setAcyclicParams(daq, seqChannels::Vector{AcyclicElectricalTxChannel})
   setSequenceParams(daq, luts, enableLuts)
 end
 
-function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{Union{Nothing, Array{Float64}}}, enableLuts::Vector{Union{Nothing, Array{Bool}}})
+# The Red Pitaya server updates the sequence values in software and cannot keep up with more than
+# this many sequence steps per second.
+const maxSequenceStepRate = 10e3
+
+"""
+    sequenceSamplesPerStep(samplesPerFrame, stepsPerRepetition)
+
+Return the number of samples per sequence step such that `stepsPerRepetition` steps fill a frame
+of `samplesPerFrame` samples exactly. Throw a `SequenceConfigurationError` if the frame cannot be
+divided into steps of equal integer length.
+"""
+function sequenceSamplesPerStep(samplesPerFrame, stepsPerRepetition)
+  samplesPerStep, remainder = divrem(samplesPerFrame, stepsPerRepetition)
+  if remainder != 0
+    throw(SequenceConfigurationError("A frame of $samplesPerFrame samples cannot be divided into " *
+      "$stepsPerRepetition sequence steps of equal length (remainder $remainder samples)."))
+  end
+  return samplesPerStep
+end
+
+"""
+    rampWaste(rampTime, timePerStep)
+
+Return the time in seconds by which the whole sequence steps used for a ramp of `rampTime` seconds
+exceed the ramp time.
+"""
+rampWaste(rampTime, timePerStep) = ceil(rampTime/timePerStep)*timePerStep - rampTime
+
+"""
+    rampOptimizationFactor(samplesPerStep, samplingRate, rampTime; maxStepRate = maxSequenceStepRate)
+
+Return the factor by which sequence steps of `samplesPerStep` samples are subdivided to reduce the
+time wasted per ramp of `rampTime` seconds (see [`rampWaste`](@ref)).
+
+Only divisors `f > 1` of `samplesPerStep` are admissible, so that the subdivided steps still fill a
+frame exactly, and only those for which the step rate `f*samplingRate/samplesPerStep` does not
+exceed `maxStepRate`. The result is the smallest admissible divisor whose waste is at most
+0.1 s; if there is none, it is the admissible divisor with the smallest waste. The
+result is `1` if no admissible divisor wastes less time than the steps without subdivision.
+"""
+function rampOptimizationFactor(samplesPerStep, samplingRate, rampTime; maxStepRate = maxSequenceStepRate)
+  timePerStep = samplesPerStep/samplingRate
+  bestFactor = 1
+  bestWaste = rampWaste(rampTime, timePerStep)
+  maxFactor = min(samplesPerStep, floor(Int, maxStepRate*timePerStep))
+  for f in 2:maxFactor
+    samplesPerStep % f == 0 || continue
+    waste = rampWaste(rampTime, timePerStep/f)
+    if waste <= 0.1
+      return f
+    elseif waste < bestWaste
+      bestFactor, bestWaste = f, waste
+    end
+  end
+  return bestFactor
+end
+
+"""
+    repeatSteps(lut, f)
+
+Repeat every step (column) of `lut` `f` times; `nothing` stays `nothing`.
+"""
+repeatSteps(lut, f) = repeat(lut, inner = (1, f))
+repeatSteps(::Nothing, f) = nothing
+
+function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{<:Union{Nothing, Array{Float64}}}, enableLuts::Vector{<:Union{Nothing, Array{Bool}}}, stepsPerRepetition::Int = div(periodsPerFrame(daq.rpc), daq.acqPeriodsPerPatch))
   if length(luts) != length(daq.rpc)
     throw(DimensionMismatch("$(length(luts)) LUTs do not match $(length(daq.rpc)) RedPitayas"))
   end
@@ -323,18 +399,12 @@ function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{Union{Nothing, Array{
     @debug "There are no LUTs to set."
   end
 
-  stepsPerRepetition = div(periodsPerFrame(daq.rpc), daq.acqPeriodsPerPatch)
-  @debug "Set sequence params" samplesPerStep=div(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition)
-  result = execute!(daq.rpc) do batch
-    @add_batch batch samplesPerStep!(daq.rpc, div(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition))
-    @add_batch batch clearSequence!(daq.rpc)
-    @add_batch batch samplesPerStep(daq.rpc)
-  end
-  daq.samplesPerStep = result[3][1]
+  samplesPerStep = sequenceSamplesPerStep(samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc), stepsPerRepetition)
 
   rampingSteps = 0
   fractionSteps = 0
-  if !isempty(daq.rampingChannel)
+  # The ramping steps are part of the LUT sequences; without LUTs there is nothing to ramp
+  if !isempty(daq.rampingChannel) && !isempty(sizes)
     result = execute!(daq.rpc) do batch
       for i in daq.rampingChannel
         @add_batch batch rampingDAC(daq.rpc, i)
@@ -342,10 +412,35 @@ function setSequenceParams(daq::RedPitayaDAQ, luts::Vector{Union{Nothing, Array{
     end
     rampTime = maximum([maximum(filter(!isnothing, x)) for x in result])
     samplingRate = 125e6/decimation(daq)
-    timePerStep = daq.samplesPerStep/samplingRate
+    timePerStep = samplesPerStep/samplingRate
+    waste = rampWaste(rampTime, timePerStep)
+    if daq.params.allowRampTimeOptimization && waste > 0.1
+      f = rampOptimizationFactor(samplesPerStep, samplingRate, rampTime)
+      if f == 1
+        @warn "The configured sequence steps waste $(waste)s per ramp up/down. The step size is not decreased, since no integer divisor of the $samplesPerStep samples per step reduces this waste at a step rate of at most $(maxSequenceStepRate) steps per second." maxlog=10
+      else
+        @warn "The configured sequence steps would waste $(waste)s per ramp up/down, decreasing the step size by a factor of $f to waste $(rampWaste(rampTime, timePerStep/f))s!" maxlog=10
+        luts = repeatSteps.(luts, f)
+        enableLuts = repeatSteps.(enableLuts, f)
+        sizes = sizes .* f
+        samplesPerStep = div(samplesPerStep, f)
+        timePerStep = samplesPerStep/samplingRate
+      end
+    end
     rampingSteps = Int64(ceil(rampTime/timePerStep))
     fractionSteps = Int64(ceil(daq.params.rampingFraction * sizes[1]))
   end
+
+  @debug "Set sequence params" samplesPerStep
+  result = execute!(daq.rpc) do batch
+    @add_batch batch samplesPerStep!(daq.rpc, samplesPerStep)
+    @add_batch batch clearSequence!(daq.rpc)
+    @add_batch batch samplesPerStep(daq.rpc)
+  end
+  if any(!=(samplesPerStep), result[3])
+    error("The Red Pitayas report $(result[3]) samples per sequence step instead of the $samplesPerStep samples that were set.")
+  end
+  daq.samplesPerStep = samplesPerStep
 
   acqSeq = Array{AbstractSequence}(undef, length(daq.rpc))
   @sync for (i, rp) in enumerate(daq.rpc)
@@ -437,20 +532,26 @@ function createEnableLUT!(enableLut::Array{Bool}, start, channelMapping)
   return enableLut
 end
 
-function endSequence(daq::RedPitayaDAQ, endSample)
-  wp = currentWP(daq.rpc)
-  # Wait for sequence to finish
-  while wp < endSample
-    wp = currentWP(daq.rpc)
-  end
-  stopTx(daq)
-end
-
 function getTiming(daq::RedPitayaDAQ)
   # TODO How to signal end of sequences without any LUTs
   timing = seqTiming(daq.acqSeq[1])
   sampleTiming = (start=timing.start * daq.samplesPerStep, down=timing.down * daq.samplesPerStep, finish=timing.finish * daq.samplesPerStep)
   return sampleTiming
+end
+
+# Outside of the acquisition mode the write pointer stands still, so a wait on it would not end
+currentSample(daq::RedPitayaDAQ) = daq.acquisitionMode ? currentWP(daq.rpc) : throw(SequenceNotRunningError(daq))
+
+function rampDown(daq::RedPitayaDAQ)
+  execute!(daq.rpc) do batch
+    for idx in daq.rampingChannel
+      @add_batch batch enableRampDown!(daq.rpc, idx, true)
+    end
+  end
+  while !rampDownDone(daq.rpc)
+    sleep(0.01)
+  end
+  return currentWP(daq.rpc)
 end
 
 
@@ -470,9 +571,9 @@ function prepareProtocolSequences(base::Sequence, daq::RedPitayaDAQ; numPeriodsP
   end
 
   stepfreq = 125e6/lcm(dfDivider(cpy))
-  if stepfreq > 10e3
-    if stepfreq/numPeriodsPerOffset > 10e3
-      error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50 and at least $(ceil(stepfreq/10e3/50)*50)!")
+  if stepfreq > maxSequenceStepRate
+    if stepfreq/numPeriodsPerOffset > maxSequenceStepRate
+      error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50 and at least $(ceil(stepfreq/maxSequenceStepRate/50)*50)!")
     else
       if (numPeriodsPerOffset/50 != numPeriodsPerOffset÷50)
         error("One period of the configured drivefield is only $(round(1/stepfreq*1e6,digits=4)) us long. To ensure that the RP can keep up with the offsets, please use a number of periods per offset that is a multiple of 50!")
@@ -896,13 +997,12 @@ function frameAverageBufferSize(daq::RedPitayaDAQ, frameAverages)
   return samplesPerPeriod(daq.rpc), length(daq.rxChanIDs), periodsPerFrame(daq.rpc), frameAverages
 end
 
-function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames; isControlStep=false)
+function streamRxData!(channel::Channel, daq::RedPitayaDAQ, numFrames)
   # TODO How to signal end of sequences without any LUTs
   timing = nothing
   if !isnothing(daq.acqSeq)
     timing = getTiming(daq)
   end
-  startTx(daq, isControlStep=isControlStep)
 
   samplesPerFrame = samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc)
   startSample = timing.start
@@ -934,7 +1034,7 @@ function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames; isControl
     rethrow(e)
   end
   @debug "Pipeline finished"
-  return timing.finish
+  return nothing
 end
 
 
@@ -967,18 +1067,13 @@ function convertSamplesToFrames!(buffer::RedPitayaAsyncBuffer)
   return frames
 end
 
-function retrieveMeasAndRef!(frames::Array{Float32, 4}, daq::RedPitayaDAQ)
-  rxIds = channelIdx(daq, daq.rxChanIDs)
-  refIds = channelIdx(daq, daq.refChanIDs)
-  # Map channel index to their respective index in the view
-  if !isnothing(daq.rpv)
-    rxIds = map(x->clusterToView(daq.rpv, x), rxIds)
-    refIds = map(x->clusterToView(daq.rpv, x), refIds)
-  end
-  uMeas = frames[:,rxIds,:,:]
-  uRef = frames[:, refIds,:,:]
-  return uMeas, uRef
+# The frames contain the channels of the cluster view if there is one
+function frameChannelIndices(daq::RedPitayaDAQ, channelIDs)
+  idx = channelIdx(daq, channelIDs)
+  return isnothing(daq.rpv) ? idx : map(x -> clusterToView(daq.rpv, x), idx)
 end
+rxChannelIndicesMeasurement(daq::RedPitayaDAQ) = frameChannelIndices(daq, daq.rxChanIDs)
+rxChannelIndicesReference(daq::RedPitayaDAQ) = frameChannelIndices(daq, daq.refChanIDs)
 
 #### Tx and Rx
 function setup(daq::RedPitayaDAQ, sequence::Sequence)
@@ -998,8 +1093,6 @@ function setupTx(daq::RedPitayaDAQ, sequence::Sequence)
   if any([length(component.amplitude) > 1 for channel in periodicChannels for component in periodicElectricalComponents(channel)])
     error("The Red Pitaya DAQ cannot work with more than one period in a frame or frequency sweeps yet.")
   end
-    
-  @debug "SetupTx: Outputting the following offsets" offsets=[offset(chan) for chan in periodicChannels]
 
   # Iterate over sequence(!) channels
   execute!(daq.rpc) do batch
@@ -1015,8 +1108,6 @@ function setupTxChannel(daq::RedPitayaDAQ, channel::PeriodicElectricalChannel, b
   end
 end
 function setupTxChannel!(batch::ScpiBatch, daq::RedPitayaDAQ, channel::PeriodicElectricalChannel, baseFreq)
-  channelIdx_ = channelIdx(daq, id(channel)) # Get index from scanner(!) channel
-  @add_batch batch offsetDAC!(daq.rpc, channelIdx_, ustrip(u"V", offset(channel)))
 
   for (idx, component) in enumerate(periodicElectricalComponents(channel)) # in the future add the SweepElectricalComponents as well
     setupTxComponent!(batch, daq, channel, component, idx, baseFreq)
@@ -1114,28 +1205,54 @@ end
 # Starts both tx and rx in the case of the Red Pitaya since both are entangled by the master trigger.
 function startTx(daq::RedPitayaDAQ; isControlStep=false)
   if usesCounterTrigger(daq) && !isControlStep
+    enableCounterTrigger!(daq)
+  end
+  enterAcquisitionMode(daq)
+  softwareTrigger!(daq, true)
+end
+
+export enableCounterTrigger!
+"""
+    enableCounterTrigger!(daq::RedPitayaDAQ)
+
+Use the counter trigger in the next trigger window: the sequence starts once the counter at the
+configured source channel reaches `referenceCounter(daq)`. Only effective with an internal trigger.
+"""
+enableCounterTrigger!(daq::RedPitayaDAQ) = daq.counterTriggerRequested = true
+
+function enterAcquisitionMode(daq::RedPitayaDAQ)
+  if daq.counterTriggerRequested
     counterTrigger_enabled!(daq.rpc, true)
     counterTrigger_referenceCounter!(daq.rpc, daq.referenceCounter)
     counterTrigger_presamples!(daq.rpc, daq.presamples)
   else
     counterTrigger_enabled!(daq.rpc, false)
   end
-
   serverMode!(daq.rpc, ACQUISITION)
-  masterTrigger!(daq.rpc, true)
-
-  if usesCounterTrigger(daq) && !isControlStep
-    @info "Arming trigger"
-    counterTrigger_arm!(daq.rpc)
-  end
-
-  @debug "Started tx"
+  daq.acquisitionMode = true
 end
 
-function stopTx(daq::RedPitayaDAQ)
-  if masterTrigger(daq.rpc)
+function softwareTrigger!(daq::RedPitayaDAQ, on::Bool)
+  if on
+    masterTrigger!(daq.rpc, true)
+    if daq.counterTriggerRequested
+      @info "Arming trigger"
+      counterTrigger_arm!(daq.rpc)
+    end
+    @debug "Started tx"
+  elseif masterTrigger(daq.rpc)
     masterTrigger!(daq.rpc, false) # only deactivate trigger if it is currently active
   end
+end
+
+triggerSource(daq::RedPitayaDAQ) = daq.params.triggerMode == ALL_INTERNAL ? :internal : :external
+
+sampleRate(daq::RedPitayaDAQ) = 125.0u"MHz" / decimation(daq)
+
+function enterConfigurationMode(daq::RedPitayaDAQ)
+  # Connections closed by `interruptProducer`; the server keeps its FPGA settings, the next
+  # `setup` sets sequence and calibration
+  RedPitayaDAQServer.connect(daq.rpc)
   execute!(daq.rpc) do batch
     @add_batch batch serverMode!(daq.rpc, CONFIGURATION)
     for channel in 1:2*length(daq.rpc)
@@ -1146,8 +1263,21 @@ function stopTx(daq::RedPitayaDAQ)
 
   # We just always make sure to disable the counter trigger
   counterTrigger_enabled!(daq.rpc, false)
+  daq.counterTriggerRequested = false
+  daq.acquisitionMode = false
 
   @debug "Stopped tx"
+end
+
+# Closing the sockets is the only way to end a blocking read on the data socket
+function interruptProducer(daq::RedPitayaDAQ)
+  for rp in daq.rpc
+    if rp.isConnected
+      close(rp.socket)
+      close(rp.dataSocket)
+      rp.isConnected = false
+    end
+  end
 end
 
 function clearTx!(daq::RedPitayaDAQ)
@@ -1171,7 +1301,8 @@ function prepareTx(daq::RedPitayaDAQ, sequence::Sequence)
   allAmps  = Dict{String, Vector{typeof(1.0u"V")}}()
   allPhases = Dict{String, Vector{typeof(1.0u"rad")}}()
   allAwg = Dict{String, Vector{typeof(1.0u"V")}}()
-    for channel in periodicElectricalTxChannels(sequence)
+  allOffsets = Dict{String, typeof(1.0u"V")}()
+  for channel in periodicElectricalTxChannels(sequence)
     name = id(channel)
     # This should set all unused components to zero, but what about unused channels?
     amps = zeros(typeof(1.0u"V"), 3)
@@ -1191,69 +1322,103 @@ function prepareTx(daq::RedPitayaDAQ, sequence::Sequence)
     allAwg[name] = wave
     allAmps[name] = amps
     allPhases[name] = phases
+    allOffsets[name] = offset(channel)
   end
-  @debug "prepareTx: Outputting the following amplitudes and phases:" allAmps allPhases awg=lineplot(1:2^14,ustrip.(u"V",hcat(collect(Base.values(allAwg))...)),ylabel="AWG / V", name=collect(Base.keys(allAwg)), canvas=DotCanvas, border=:ascii, height=10, xlim=(1,2^14))
-
-  setTxParams(daq, allAmps, allPhases, allAwg)
+  @debug "prepareTx: Outputting the following offsets, amplitudes and phases:" allOffsets allAmps allPhases awg=lineplot(1:2^14,ustrip.(u"V",hcat(collect(Base.values(allAwg))...)),ylabel="AWG / V", name=collect(Base.keys(allAwg)), canvas=DotCanvas, border=:ascii, height=10, xlim=(1,2^14))
+  setTxParams(daq, allOffsets, allAmps, allPhases, allAwg)
 end
 
 """
-Set the amplitude and phase for all the selected channels.
+    setTxParams(daq::RedPitayaDAQ, offsets, amplitudes, phases, awg=nothing)
 
-Note: `amplitudes` and `phases` are defined as a dictionary of
-vectors, since every channel referenced by the dict's key could
-have a different amount of components.
+Set the offset, the amplitudes and phases of the sinusoidal components and the arbitrary
+waveform (AWG) of the selected Tx channels.
+
+`amplitudes` and `phases` are dictionaries of vectors, since every channel referenced by the
+dictionary's key can have a different number of components. A `nothing` component or
+`awg = nothing` leaves the corresponding value on the device unchanged.
+
+Before anything is sent, `checkTxLimits` verifies the
+combined worst-case voltage of every channel against its `limitPeak`.
 """
-function setTxParams(daq::RedPitayaDAQ, amplitudes::Dict{String, Vector{Union{Float32, Nothing}}}, phases::Dict{String, Vector{Union{Float32, Nothing}}}, awg::Union{Dict{String, Vector{Float32}}, Nothing} = nothing)
-  setTxParamsAmplitudes(daq, amplitudes)
-  setTxParamsPhases(daq, phases)
+function setTxParams(daq::RedPitayaDAQ, offsets::Dict{String,Float32},amplitudes::Dict{String, Vector{Union{Float32, Nothing}}}, phases::Dict{String, Vector{Union{Float32, Nothing}}}, awg::Union{Dict{String, Vector{Float32}}, Nothing} = nothing)
+  checkTxLimits(daq, offsets, amplitudes, awg)
+  execute!(daq.rpc) do batch
+    setTxParamsOffsets(daq, batch, offsets)
+    setTxParamsAmplitudes(daq, batch, amplitudes)
+    setTxParamsPhases(daq, batch, phases)
+  end
   setTxParamsArbitrary(daq, awg)
 end
-function setTxParamsAmplitudes(daq::RedPitayaDAQ, amplitudes::Dict{String, Vector{Union{Float32, Nothing}}})
-  # Determine the worst case voltage per channel
-  # Note: this would actually need a fourier synthesis with the given signal type,
-  # but I don't think this is necessary
+
+"""
+    checkTxLimits(daq, offsets, amplitudes, awg)
+
+Throw an `ArgumentError` unless, for every channel appearing in `offsets`, `amplitudes` or
+`awg`, the worst-case output voltage
+
+    abs(offset) + sum(abs, amplitudes) + maximum(abs, awg)
+
+is finite and strictly below the channel's `limitPeak`. All values are in volts. Missing
+entries count as zero.
+
+The check only knows the values passed to it. A `nothing` amplitude or a missing AWG means
+"leave the value on the device unchanged"; the value that remains on the device is not known
+here and does not enter the sum, so a partial update is only checked against the values it
+sets.
+"""
+function checkTxLimits(daq::AbstractDAQ, offsets::AbstractDict, amplitudes::AbstractDict, awg::Union{AbstractDict, Nothing})
+  channelIDs = union(keys(offsets), keys(amplitudes), isnothing(awg) ? () : keys(awg))
+  for channelID in channelIDs
+    offset_ = abs(get(offsets, channelID, 0))
+    amplitudes_ = sum(a -> isnothing(a) ? 0 : abs(a), get(amplitudes, channelID, ()); init=0)
+    awg_ = isnothing(awg) ? 0 : maximum(abs, get(awg, channelID, ()); init=0)
+    worstCase = offset_ + amplitudes_ + awg_
+    limit = ustrip(u"V", limitPeak(daq, channelID))
+    if !isfinite(worstCase)
+      throw(ArgumentError("The Tx values for channel `$channelID` are not finite: |offset| = $offset_ V, " *
+        "sum of |amplitudes| = $amplitudes_ V, max |AWG| = $awg_ V. Nothing was sent to the DAQ."))
+    end
+    if !(worstCase < limit)
+      throw(ArgumentError("The worst-case Tx voltage on channel `$channelID` is $worstCase V " *
+        "(|offset| = $offset_ V + sum of |amplitudes| = $amplitudes_ V + max |AWG| = $awg_ V), " *
+        "which is not below the channel's limit of $limit V. Nothing was sent to the DAQ."))
+    end
+  end
+  return nothing
+end
+
+# The following functions send their values without checking the voltage limits;
+# `setTxParams` checks the combined values of all of them first.
+function setTxParamsOffsets(daq::RedPitayaDAQ, batch::ScpiBatch, offsets::Dict{String, Float32})
+  for (channelID, offset) in offsets
+    @add_batch batch offsetDAC!(daq.rpc, channelIdx(daq, channelID), offset)
+  end
+end
+
+function setTxParamsAmplitudes(daq::RedPitayaDAQ, batch::ScpiBatch, amplitudes::Dict{String, Vector{Union{Float32, Nothing}}})
   for (channelID, components_) in amplitudes
-    channelVoltage = 0
-    for amplitude_ in components_
+    for (componentIdx, amplitude_) in enumerate(components_)
       if !isnothing(amplitude_)
-        channelVoltage += amplitude_
-      end
-    end
-
-    if channelVoltage >= ustrip(u"V", limitPeak(daq, channelID))
-      error("This should never happen!!! \nTx voltage on channel with ID `$channelID` is above the limit with a voltage of $channelVoltage.")
-    end
-  end
-
-  execute!(daq.rpc) do batch
-    for (channelID, components_) in amplitudes
-      for (componentIdx, amplitude_) in enumerate(components_)
-        if !isnothing(amplitude_)
-          @add_batch batch amplitudeDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, amplitude_)
-        end
+        @add_batch batch amplitudeDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, amplitude_)
       end
     end
   end
 end
-function setTxParamsPhases(daq::RedPitayaDAQ, phases::Dict{String, Vector{Union{Float32, Nothing}}})
-  execute!(daq.rpc) do batch
-    for (channelID, components_) in phases
-      for (componentIdx, phase_) in enumerate(components_)
-        if !isnothing(phase_)
-          @add_batch batch phaseDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, phase_)
-        end
+function setTxParamsPhases(daq::RedPitayaDAQ, batch::ScpiBatch, phases::Dict{String, Vector{Union{Float32, Nothing}}})
+  for (channelID, components_) in phases
+    for (componentIdx, phase_) in enumerate(components_)
+      if !isnothing(phase_)
+        @add_batch batch phaseDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, phase_)
       end
     end
   end
 end
-function setTxParamsFrequencies(daq::RedPitayaDAQ, freqs::Dict{String, Vector{Union{Float32, Nothing}}})
-  execute!(daq.rpc) do batch
-    for (channelID, components_) in freqs
-      for (componentIdx, freq_) in enumerate(components_)
-        if !isnothing(freq_)
-          @add_batch batch frequencyDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, freq_)
-        end
+function setTxParamsFrequencies(daq::RedPitayaDAQ, batch::ScpiBatch, freqs::Dict{String, Vector{Union{Float32, Nothing}}})
+  for (channelID, components_) in freqs
+    for (componentIdx, freq_) in enumerate(components_)
+      if !isnothing(freq_)
+        @add_batch batch frequencyDAC!(daq.rpc, channelIdx(daq, channelID), componentIdx, freq_)
       end
     end
   end
@@ -1267,10 +1432,14 @@ function setTxParamsArbitrary(daq::RedPitayaDAQ, awg::Nothing)
   # NOP
 end
 
-function setTxParams(daq::RedPitayaDAQ, amplitudes::Dict{String, Vector{typeof(1.0u"V")}}, phases::Dict{String, Vector{typeof(1.0u"rad")}}, awg::Union{Dict{String, Vector{typeof(1.0u"V")}}, Nothing} = nothing; convolute=true)
+function setTxParams(daq::RedPitayaDAQ, offsets::Dict{String, typeof(1.0u"V")},amplitudes::Dict{String, Vector{typeof(1.0u"V")}}, phases::Dict{String, Vector{typeof(1.0u"rad")}}, awg::Union{Dict{String, Vector{typeof(1.0u"V")}}, Nothing} = nothing; convolute=true)
   amplitudesFloat = Dict{String, Vector{Union{Float32, Nothing}}}()
   phasesFloat = Dict{String, Vector{Union{Float32, Nothing}}}()
+  offsetsFloat = Dict{String, Float32}()
   awgFloat = nothing
+  for (id, offset) in offsets
+    offsetsFloat[id] = ustrip(u"V", offset)
+  end
   for (id, amps) in amplitudes
     amplitudesFloat[id] = map(x-> isnothing(x) ? nothing : ustrip(u"V", x), amps)
   end
@@ -1283,47 +1452,45 @@ function setTxParams(daq::RedPitayaDAQ, amplitudes::Dict{String, Vector{typeof(1
       awgFloat[id] = map(x-> ustrip(u"V", x), wave)
     end
   end
-  setTxParams(daq, amplitudesFloat, phasesFloat, awgFloat)
+  setTxParams(daq, offsetsFloat, amplitudesFloat, phasesFloat, awgFloat)
 end
 
-currentFrame(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentFrame(daq.rpc)
 currentPeriod(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentPeriod(daq.rpc)
 
-function readData(daq::RedPitayaDAQ, startFrame::Integer, numFrames::Integer, numBlockAverages::Integer=1)
-  u = RedPitayaDAQServer.readData(daq.rpc, startFrame, numFrames, numBlockAverages, 1, useCalibration = true)
-
-  @info "size u in readData: $(size(u))"
-  uMeas = u[:,channelIdx(daq, daq.rxChanIDs),:,:]u"V"
-  uRef = u[:,channelIdx(daq, daq.refChanIDs),:,:]u"V"
-
-  # lostSteps = numLostStepsSlowADC(master(daq.rpc))
-  # if lostSteps > 0
-  #   @error "WE LOST $lostSteps SLOW DAC STEPS!"
-  # end
-
-  @debug size(uMeas) size(uRef)
-
-  return uMeas, uRef
+# Frames of the cluster view if there is one, as `RedPitayaAsyncBuffer` passes them on
+function readData(daq::RedPitayaDAQ, startFrame::Integer, numFrames::Integer)
+  rpu = isnothing(daq.rpv) ? daq.rpc : daq.rpv
+  samplesPerFrame = samplesPerPeriod(daq.rpc) * periodsPerFrame(daq.rpc)
+  wpStart = getTiming(daq).start + (startFrame - 1) * samplesPerFrame
+  rpInfo = RPInfo([RPPerformance(PerformanceData[]) for _ in 1:length(rpu)])
+  samples = readSamples(rpu, wpStart, numFrames * samplesPerFrame; rpInfo)
+  for (i, performance) in enumerate(rpInfo.performances), p in performance.data
+    if p.status.overwritten || p.status.corrupted
+      error("Red Pitaya $i of the DAQ `$(deviceID(daq))` lost data while reading the frames $startFrame to $(startFrame + numFrames - 1).")
+    end
+  end
+  return convertSamplesToFrames(rpu, samples, numChan(rpu), samplesPerPeriod(daq.rpc), periodsPerFrame(daq.rpc), numFrames, daq.acqNumAverages, 1)
 end
 
-function readDataPeriods(daq::RedPitayaDAQ, numPeriods, startPeriod, acqNumAverages)
-  u = RedPitayaDAQServer.readPeriods(daq.rpc, startPeriod, numPeriods, acqNumAverages, useCalibration = true)
+numFramesToRead(daq::RedPitayaDAQ) = daq.acqNumFrames * daq.acqNumFrameAverages
 
-  uMeas = u[:,channelIdx(daq, daq.rxChanIDs),:]
-  uRef = u[:,channelIdx(daq, daq.refChanIDs),:]
+"""
+    periodsAsFrames!(daq::RedPitayaDAQ)
 
-  return uMeas, uRef
+After `setup`, deliver every drive-field period as a frame of its own. Returns the number of
+periods per frame of the set-up sequence; [`numFramesToRead`](@ref) grows by this factor.
+"""
+function periodsAsFrames!(daq::RedPitayaDAQ)
+  numPeriods = periodsPerFrame(daq.rpc)
+  _setupRx(daq, samplesPerPeriod(daq.rpc), 1)
+  daq.acqNumFrames *= numPeriods
+  return numPeriods
 end
 
 numTxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numRxChannelsTotal(daq::RedPitayaDAQ) = numChan(daq.rpc)
 numTxChannelsActive(daq::RedPitayaDAQ) = numChan(daq.rpc) #TODO: Currently, all available channels are active
-numRxChannelsActive(daq::RedPitayaDAQ) = numRxChannelsReference(daq)+numRxChannelsMeasurement(daq)
-numRxChannelsReference(daq::RedPitayaDAQ) = length(daq.refChanIDs)
-numRxChannelsMeasurement(daq::RedPitayaDAQ) = length(daq.rxChanIDs)
 numComponentsMax(daq::RedPitayaDAQ) = 4
-canPostpone(daq::RedPitayaDAQ) = true
-canConvolute(daq::RedPitayaDAQ) = false
 
 
 ######## OLD #########

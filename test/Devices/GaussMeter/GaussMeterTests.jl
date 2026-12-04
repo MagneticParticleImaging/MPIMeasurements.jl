@@ -1,18 +1,5 @@
-@testset "GaussMeter" begin
-  @testset "SimulatedGaussMeter" begin
-    include("SimulatedGaussMeterTest.jl")
-  end
-
-
-  if "lakeshore" in ARGS
-    @testset "LakeShore" begin
-      include("LakeShoreTest.jl")
-    end
-  end
-
-  if "lakeshoref71" in ARGS
-    @testset "LakeShoreF71" begin
-      include("LakeShoreF71Test.jl")
-    end
+@testitem "GaussMeter" setup = [TestConfig, DeviceTests] begin
+  @testset "GaussMeter" begin
+    deviceTest(DummyGaussMeter(deviceID = "dummy_gaussmeter", params = DummyGaussMeterParams(), dependencies = Dict{String, Union{Device, Missing}}()))
   end
 end

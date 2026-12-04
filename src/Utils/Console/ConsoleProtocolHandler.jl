@@ -34,7 +34,7 @@ ConsoleProtocolHandler(scanner::MPIScanner) = ConsoleProtocolHandler(scanner, Pr
 ConsoleProtocolHandler(scanner::String) = ConsoleProtocolHandler(MPIScanner(scanner))
 function ConsoleProtocolHandler(scanner::String, protocol::String)
   scanner_ = MPIScanner(scanner)
-  return ConsoleProtocolHandler(scanner_, Protocol(protocol, scanner))
+  return ConsoleProtocolHandler(scanner_, Protocol(protocol, scanner_))
 end
 
 Base.close(cph::ConsoleProtocolHandler) = close(cph.scanner)
@@ -207,12 +207,14 @@ function handleEvent(cph::ConsoleProtocolHandler, protocol::Protocol, event::Pro
       handleNewProgress(cph, protocol, event)
       cph.progress = event
       displayProgress(cph)
-    else
-      # Ask for next progress
-      sleep(0.01)
-      progressQuery = ProgressQueryEvent()
+    end
+    
+    sleep(0.05)
+    progressQuery = ProgressQueryEvent()
+    if isopen(channel)
       put!(channel, progressQuery)
-      #m.protocolStatus.waitingOnReply = progressQuery
+    else
+      @info "Channel is already closed. Protocol is probably finished in the meantime!"
     end
   end
   return false
@@ -290,37 +292,37 @@ end
 
 ### Pausing/Stopping Default ###
 function tryPauseProtocol(cph::ConsoleProtocolHandler)
-  put!(cph.biChannel, StopEvent())
+  put!(cph.biChannel, PauseEvent())
 end
 
-function handleSuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
-  @info "Protocol with name `$(name(protocol))` stopped"
+function handleSuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::PauseEvent)
+  @info "Protocol with name `$(name(protocol))` paused"
   cph.protocolState = PS_PAUSED
   confirmPauseProtocol(cph)
   return false
 end
 
-function handleUnsupportedOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
-  @info "Protocol with name `$(name(protocol))` can not be stopped"
+function handleUnsupportedOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::PauseEvent)
+  @info "Protocol with name `$(name(protocol))` can not be paused"
   denyPauseProtocol(cph)
   return false
 end
 
-function handleUnsuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
-  @info "Protocol with name `$(name(protocol))` failed to be stopped"
+function handleUnsuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::PauseEvent)
+  @info "Protocol with name `$(name(protocol))` failed to be paused"
   denyPauseProtocol(cph)
   return false
 end
 
 function confirmPauseProtocol(cph::ConsoleProtocolHandler)
   cph.updating = true
-  @info "The protocol with name `$(name(protocol))` was paused."
+  @info "The protocol with name `$(name(cph.protocol))` was paused."
   cph.updating = false
 end
 
 function denyPauseProtocol(cph::ConsoleProtocolHandler)
   cph.updating = true
-  @warn "Pausing the protocol with name `$(name(protocol))` was denied."
+  @warn "Pausing the protocol with name `$(name(cph.protocol))` was denied."
   cph.updating = false
 end
 
@@ -351,14 +353,34 @@ end
 
 function confirmResumeProtocol(cph::ConsoleProtocolHandler)
   cph.updating = true
-  @info "Resuming protocol with name `$(name(protocol))`."
+  @info "Resuming protocol with name `$(name(cph.protocol))`."
   cph.updating = false
 end
 
 function denyResumeProtocol(cph::ConsoleProtocolHandler)
   cph.updating = true
-  @warn "Resuming the protocol with name `$(name(protocol))` was denied."
+  @warn "Resuming the protocol with name `$(name(cph.protocol))` was denied."
   cph.updating = false
+end
+
+function tryStopProtocol(cph::ConsoleProtocolHandler)
+  put!(cph.biChannel, StopEvent())
+end
+
+function handleSuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
+  @info "Protocol with name `$(name(protocol))` stopped"
+  cph.protocolState = PS_STOPPED
+  return false
+end
+
+function handleUnsupportedOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
+  @info "Protocol with name `$(name(protocol))` can not be stopped"
+  return false
+end
+
+function handleUnsuccessfulOperation(cph::ConsoleProtocolHandler, protocol::Protocol, event::StopEvent)
+  @info "Protocol with name `$(name(protocol))` failed to be stopped"
+  return false
 end
 
 ### Cancel Default ###

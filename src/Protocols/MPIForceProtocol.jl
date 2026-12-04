@@ -89,12 +89,7 @@ function _execute(protocol::MPIForceProtocol)
 
   performExperiment(protocol)
 
-  put!(protocol.biChannel, FinishedNotificationEvent())
-
-  while !(protocol.finishAcknowledged)
-    handleEvents(protocol)
-    protocol.cancelled && throw(CancelException())
-  end
+  waitForFinishAcknowledgement(protocol)
 
   @info "Protocol finished."
 end
@@ -127,22 +122,11 @@ function performExperiment(protocol::MPIForceProtocol)
 
 
   # Handle events
-  current = 0
   finish = timing.finish
-  while current < timing.finish
-    current = currentWP(daq.rpc)
+  while currentSample(daq) < timing.finish
     handleEvents(protocol)
     if protocol.cancelled || protocol.stopped
-      # TODO move to function of daq
-      execute!(daq.rpc) do batch
-        for idx in daq.rampingChannel
-          @add_batch batch enableRampDown!(daq.rpc, idx, true)
-        end
-      end
-      while !rampDownDone(daq.rpc)
-        handleEvents(protocol)
-      end
-      finish = current
+      finish = rampDown(daq)
       break
     end
   end
@@ -179,7 +163,8 @@ end
 function handleEvent(protocol::MPIForceProtocol, event::ProgressQueryEvent)
   reply = nothing
   framesTotal = acqNumFrames(protocol.params.sequence)
-  framesDone = protocol.measuring ? currentFrame(getDAQ(protocol.scanner)) : 0
+  # The DAQ counts every frame of a frame average
+  framesDone = protocol.measuring ? currentFrame(getDAQ(protocol.scanner)) ÷ acqNumFrameAverages(protocol.params.sequence) : 0
   reply = ProgressEvent(framesDone, framesTotal, protocol.unit, event)
   put!(protocol.biChannel, reply)
 end

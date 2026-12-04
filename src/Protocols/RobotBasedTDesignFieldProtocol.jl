@@ -150,13 +150,7 @@ function startMeasurement(protocol::RobotBasedTDesignFieldProtocol)
     @async turnOn(amp)
   end
   startTx(daq)
-  current = 0
-  # Wait for measurement proper frame to start
-  timing = getTiming(daq)
-  while current < timing.start
-    current = currentWP(daq.rpc)
-    sleep(0.01)
-  end
+  waitForMeasurement(daq)
 end
 
 function stopMeasurement(protocol::RobotBasedTDesignFieldProtocol)
@@ -189,10 +183,7 @@ function performMeasurement(protocol::RobotBasedTDesignFieldProtocol)
   gaussmeter = getGaussMeter(scanner(protocol))
   
   field = getXYZValues(protocol, gaussmeter)
-  timing = getTiming(daq)
-  current = currentWP(daq.rpc)
-  if current > timing.down
-    @warn current
+  if !inMeasurement(daq)
     @warn "Magnetic field was measured too late"
   end
   protocol.finalizer = @tspawnat protocol.scanner.generalParams.consumerThreadID finishMeasurement(protocol, gaussmeter, field, protocol.currPos)

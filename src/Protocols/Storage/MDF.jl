@@ -27,38 +27,13 @@ function MPIFiles.saveasMDF(store::DatasetStore, scanner::MPIScanner, sequence::
 	return saveasMDF(filename, mdf)
 end
 
-function MPIFiles.saveasMDF(store::DatasetStore, scanner::MPIScanner, sequence::Sequence, data::Array{Float32,4}, mdf::MDFv2InMemory; bgdata::Union{Array{Float32,4}, Nothing}=nothing, temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing)
-	if !ismissing(studyName(mdf))
-		name = studyName(mdf)
-	else
-		name = "n.a."
-	end
-
-	if !ismissing(studyTime(mdf))
-		date = studyTime(mdf)
-	else
-		date = now()
-	end
-
-	study = Study(store, name; date=date)
-
-	fillMDFStudy(mdf, study)
-	fillMDFExperiment(mdf, study)
-	fillMDFScanner(mdf, scanner)
-	fillMDFTracer(mdf)
-
-	fillMDFMeasurement(mdf, sequence, data, bgdata, temperatures = temperatures, drivefield = drivefield, applied = applied)
-	fillMDFAcquisition(mdf, scanner, sequence)
-
-	filename = getNewExperimentPath(study)
-
-	return saveasMDF(filename, mdf)
-end
+MPIFiles.saveasMDF(store::DatasetStore, scanner::MPIScanner, sequence::Sequence, data::Array{Float32,4}, mdf::MDFv2InMemory; kwargs...) =
+	saveasMDF(store, scanner, sequence, data, zeros(Bool, size(data, 4)), mdf; kwargs...)
 
 
 
 function MPIFiles.saveasMDF(store::DatasetStore, scanner::MPIScanner, sequence::Sequence, data::Array{Float32,4},
-														positions::Union{Positions, AbstractArray}, isBackgroundFrame::Vector{Bool}, mdf::MDFv2InMemory; storeAsSystemMatrix::Bool = false, deltaSampleSize::Union{Vector{typeof(1.0u"m")}, Nothing} = nothing, temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing)
+														positions::Union{Positions, AbstractArray}, isBackgroundFrame::Vector{Bool}, mdf::MDFv2InMemory; storeAsSystemMatrix::Bool = false, deltaSampleSize::Union{AbstractVector{<:Unitful.Length}, Nothing} = nothing, temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing)
 
 	if storeAsSystemMatrix
 		study = MPIFiles.getCalibStudy(store)
@@ -96,7 +71,7 @@ end
 
 
 
-function fillMDFCalibration(mdf::MDFv2InMemory, positions::GridPositions; deltaSampleSize::Union{Vector{typeof(1.0u"m")}, Nothing} = nothing)
+function fillMDFCalibration(mdf::MDFv2InMemory, positions::GridPositions; deltaSampleSize::Union{AbstractVector{<:Unitful.Length}, Nothing} = nothing)
 
 	# /calibration/ subgroup
 
@@ -135,7 +110,7 @@ function fillMDFCalibration(mdf::MDFv2InMemory, positions::GridPositions; deltaS
 
 	return
 end
-function fillMDFCalibration(mdf::MDFv2InMemory, offsetFields::Union{AbstractArray, Nothing}; deltaSampleSize::Union{Vector{typeof(1.0u"m")}, Nothing} = nothing)
+function fillMDFCalibration(mdf::MDFv2InMemory, offsetFields::Union{AbstractArray, Nothing}; deltaSampleSize::Union{AbstractVector{<:Unitful.Length}, Nothing} = nothing)
 
 	# /calibration/ subgroup
 
@@ -168,7 +143,7 @@ function fillMDFCalibration(mdf::MDFv2InMemory, offsetFields::Union{AbstractArra
 
 	return
 end
-fillMDFCalibration(mdf::MDFv2InMemory, positions::Positions; deltaSampleSize::Union{Vector{typeof(1.0u"m")}, Nothing} = nothing) = @warn  "Storing positions of type $(typeof(positions)) in MDF is not implemented"
+fillMDFCalibration(mdf::MDFv2InMemory, positions::Positions; deltaSampleSize::Union{AbstractVector{<:Unitful.Length}, Nothing} = nothing) = @warn  "Storing positions of type $(typeof(positions)) in MDF is not implemented"
 
 
 
@@ -244,37 +219,6 @@ function fillMDFTracer(mdf::MDFv2InMemory)
 
 	return
 end
-
-function fillMDFMeasurement(mdf::MDFv2InMemory, sequence::Sequence, data::Array{Float32,4},
-    bgdata::Nothing; temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing, bgDriveField::Nothing=nothing, bgTransmit::Nothing=nothing, bgTemperatures::Nothing=nothing)
-	numFrames = acqNumFrames(sequence)
-	isBackgroundFrame = zeros(Bool, numFrames)
-	return fillMDFMeasurement(mdf, data, isBackgroundFrame, temperatures = temperatures, drivefield = drivefield, applied = applied)
-end
-function fillMDFMeasurement(mdf::MDFv2InMemory, sequence::Sequence, data::Array{Float32,4},
-	bgdata::Union{Array{Float32}}; temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing, bgDriveField::Union{Array{ComplexF64}, Nothing}=nothing, bgTransmit::Union{Array{ComplexF64}, Nothing}=nothing, bgTemperatures::Union{Array{Float32}, Nothing}=nothing)
-	# /measurement/ subgroup
-	numFrames = acqNumFrames(sequence)
-	numBGFrames = size(bgdata,4)
-	data_ = cat(bgdata, data, dims=4)
-	drivefield_ = drivefield
-	if !isnothing(bgDriveField)
-		drivefield_ = cat(bgDriveField, drivefield, dims=4)
-	end
-	applied_ = applied
-	if !isnothing(bgTransmit)
-		applied_ = cat(bgTransmit, applied, dims=4)
-	end
-	# Temperatures are stored as sensors x frames
-	if isnothing(temperatures) != isnothing(bgTemperatures)
-		throw(ArgumentError("Temperatures and background temperatures must be given together when background data is present, so that the temperatures cover all frames"))
-	end
-	temperatures_ = isnothing(temperatures) ? nothing : cat(bgTemperatures, temperatures, dims=2)
-	isBackgroundFrame = cat(ones(Bool,numBGFrames), zeros(Bool,numFrames), dims=1)
-	numFrames = numFrames + numBGFrames
-	return fillMDFMeasurement(mdf, data_, isBackgroundFrame, temperatures = temperatures_, drivefield = drivefield_, applied = applied_)
-end
-
 
 function fillMDFMeasurement(mdf::MDFv2InMemory, data::Array{Float32}, isBackgroundFrame::Vector{Bool}; temperatures::Union{Array{Float32}, Nothing}=nothing, drivefield::Union{Array{ComplexF64}, Nothing}=nothing, applied::Union{Array{ComplexF64}, Nothing}=nothing)
 	# /measurement/ subgroup

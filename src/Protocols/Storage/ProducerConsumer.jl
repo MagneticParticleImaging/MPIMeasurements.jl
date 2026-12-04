@@ -1,5 +1,5 @@
-SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenceBuffer::Nothing = nothing) = SequenceMeasState(daq, sequence, StorageBuffer[])
-function SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenceBuffer::Vector{StorageBuffer})
+SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, refBuffers::Nothing = nothing; kwargs...) = SequenceMeasState(daq, sequence, StorageBuffer[]; kwargs...)
+function SequenceMeasState(daq::AbstractDAQ, sequence::ControlSequence, refBuffers::Vector{StorageBuffer}; kwargs...)
   numFrames = acqNumFrames(sequence.targetSequence)
   numPeriods = acqNumPeriodsPerFrame(sequence.targetSequence)
   bufferShape = controlMatrixShape(sequence)
@@ -7,12 +7,14 @@ function SequenceMeasState(daq::RedPitayaDAQ, sequence::ControlSequence, sequenc
   frameAvgs = acqNumFrameAverages(sequence.targetSequence)
   if frameAvgs > 1
      samples = rxNumSamplesPerPeriod(sequence.targetSequence)
-     buffer = AverageBuffer(buffer, samples, length(daq.refChanIDs), numPeriods, frameAvgs)
+     buffer = AverageBuffer(buffer, samples, numRxChannelsReference(daq), numPeriods, frameAvgs)
    end
-  return SequenceMeasState(daq, sequence.targetSequence, push!(sequenceBuffer, buffer))
+  return SequenceMeasState(daq, sequence.targetSequence, push!(refBuffers, buffer); kwargs...)
 end
-SequenceMeasState(protocol::Protocol, x, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing) = SequenceMeasState(getDAQ(scanner(protocol)), x, sequenceBuffer)
-function SequenceMeasState(daq::RedPitayaDAQ, sequence::Sequence, sequenceBuffer::Union{Nothing, Vector{StorageBuffer}} = nothing)
+SequenceMeasState(protocol::Protocol, x, refBuffers::Union{Nothing, Vector{StorageBuffer}} = nothing; kwargs...) = SequenceMeasState(getDAQ(scanner(protocol)), x, refBuffers; kwargs...)
+# `refBuffers` receive the reference channels of the frames, `deviceBuffers` the device data of
+# each stored frame range
+function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, refBuffers::Union{Nothing, Vector{StorageBuffer}} = nothing; deviceBuffers::Vector{<:DeviceBuffer} = DeviceBuffer[])
   numFrames = acqNumFrames(sequence)
 
   # Prepare buffering structures
@@ -23,15 +25,11 @@ function SequenceMeasState(daq::RedPitayaDAQ, sequence::Sequence, sequenceBuffer
   end
   channel = Channel{channelType(daq)}(32)
   
-  buffers = StorageBuffer[buffer]
-  if !isnothing(sequenceBuffer)
-    push!(buffers, sequenceBuffer...)
-  end
-
-  buffer = FrameSplitterBuffer(daq, buffers)
+  buffer = FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = something(refBuffers, StorageBuffer[]))
 
   # Prepare measState
-  measState = SequenceMeasState(numFrames, channel, nothing, nothing, AsyncBuffer(buffer, daq), nothing, asyncMeasType(sequence))
+  buffer = DeviceUpdateBuffer(AsyncBuffer(buffer, daq), deviceBuffers)
+  measState = SequenceMeasState(numFrames, channel, nothing, nothing, buffer, asyncMeasType(sequence))
 
   return measState
 end
@@ -42,13 +40,9 @@ function asyncProducer(channel::Channel, protocol::Protocol, sequence::Sequence)
   su = getSurveillanceUnit(scanner_) # Maybe also support multiple SU units?
   tempControl = getTemperatureController(scanner_)
   robots = getRobots(scanner_)
-  amps = getAmplifiers(scanner_)
-  if !isempty(amps)
-    # Only enable amps that amplify a channel of the current sequence
-    channelIdx = id.(vcat(acyclicElectricalTxChannels(sequence), periodicElectricalTxChannels(sequence)))
-    amps = filter(amp -> in(channelId(amp), channelIdx), amps)
-  end
 
+  amps = getRequiredAmplifiers(scanner_, sequence)
+  
   endSample = nothing
   try
     if !isnothing(su)
@@ -61,12 +55,10 @@ function asyncProducer(channel::Channel, protocol::Protocol, sequence::Sequence)
     for robot in robots
       disable(robot)
     end
-    @sync for amp in amps
-      @async turnOn(amp)
-    end
+    turnOn(amps)
 
     daq = getDAQ(scanner_)
-    endSample = asyncProducer(channel, daq, sequence)
+    endSample = asyncProducer(channel, daq)
   finally
     try
       daq = getDAQ(scanner_)
@@ -112,20 +104,6 @@ function asyncProducer(channel::Channel, protocol::Protocol, sequence::Sequence)
   end
 end
 
-asyncConsumer(measState::SequenceMeasState) = asyncConsumer(measState.channel, measState.sequenceBuffer, measState.deviceBuffers)
-function asyncConsumer(channel::Channel, sequenceBuffer::StorageBuffer, deviceBuffers = nothing)
-  @debug "Consumer start"
-  while isopen(channel) || isready(channel)
-    while isready(channel)
-      chunk = take!(channel)
-      update = push!(sequenceBuffer, chunk)
-      if !isnothing(update) && !isnothing(deviceBuffers)
-        for buffer in deviceBuffers
-          update!(buffer, update...)
-        end
-      end
-    end
-    sleep(0.001)
-  end
-  @debug "Consumer end"
-end
+# Push every chunk of `channel` into `buffer` until the channel is closed and empty
+drain!(buffer::StorageBuffer, channel::Channel) = foreach(chunk -> push!(buffer, chunk), channel)
+asyncConsumer(measState::SequenceMeasState) = drain!(measState.sequenceBuffer, measState.channel)

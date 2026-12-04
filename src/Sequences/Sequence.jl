@@ -219,6 +219,10 @@ mechanicalTxChannels(sequence::Sequence)::Vector{MechanicalTxChannel} = [channel
 periodicElectricalTxChannels(sequence::Sequence)::Vector{PeriodicElectricalChannel} = [channel for field in fields(sequence) for channel in periodicElectricalTxChannels(field)]
 acyclicElectricalTxChannels(sequence::Sequence)::Vector{AcyclicElectricalTxChannel} = [channel for field in fields(sequence) for channel in acyclicElectricalTxChannels(field)]
 
+export protocolOffsetChannels
+"All `ProtocolOffsetElectricalChannel`s of `sequence`, in the order of its fields."
+protocolOffsetChannels(sequence::Sequence)::Vector{ProtocolOffsetElectricalChannel} = [channel for field in fields(sequence) for channel in channels(field, ProtocolOffsetElectricalChannel)]
+
 export continuousElectricalTxChannels
 continuousElectricalTxChannels(sequence::Sequence) = [channel for channel in electricalTxChannels(sequence) if isContinuous(channel)]
 
@@ -342,6 +346,32 @@ end
 
 export acqNumPatches
 acqNumPatches(sequence::Sequence) = div(acqNumPeriodsPerFrame(sequence), acqNumPeriodsPerPatch(sequence))
+
+export dfPeriodsPerOffset
+"""
+    dfPeriodsPerOffset(sequence::Sequence)
+
+Number of drive-field periods measured per offset of the `ProtocolOffsetElectricalChannel`s of
+`sequence`. Channels that leave `dfPeriodsPerOffset` as `nothing` inherit the value defined by
+the channels that set it, so only one channel needs to define it. Returns the default of 50 if
+no channel defines a value.
+
+Throws a `SequenceConfigurationError` if `sequence` has no `ProtocolOffsetElectricalChannel`,
+since the value is meaningless without one, and if the channels define different values, since
+a single sequence can only measure one number of periods per offset.
+"""
+function dfPeriodsPerOffset(sequence::Sequence)
+  channels_ = protocolOffsetChannels(sequence)
+  isempty(channels_) && throw(SequenceConfigurationError("`dfPeriodsPerOffset` is only defined for sequences with a `ProtocolOffsetElectricalChannel`, but sequence `$(name(sequence))` has none."))
+  defined = [channel for channel in channels_ if channel.dfPeriodsPerOffset !== nothing]
+  isempty(defined) && return 50
+  values_ = unique(channel.dfPeriodsPerOffset for channel in defined)
+  if length(values_) > 1
+    throw(SequenceConfigurationError("All ProtocolOffsetElectricalChannels must define the same number of drive-field periods per offset. " *
+      join(["Channel `$(id(channel))` defines $(channel.dfPeriodsPerOffset)" for channel in defined], ", ") * "."))
+  end
+  return only(values_)
+end
 
 export acqOffsetField
 function acqOffsetField(sequence::Sequence)
@@ -524,6 +554,10 @@ rxNumSamplesPerPeriod(sequence::Sequence) = rxNumSamplingPoints(sequence)
 
 export rxChannels
 rxChannels(sequence::Sequence) = rxChannels(sequence.acquisition)
+
+export rxNumFrequencies
+rxNumFrequencies(sequence::Sequence) = rxNumSamplingPoints(sequence)÷2+1
+
 
 for T in [Sequence, GeneralSettings, AcquisitionSettings, MagneticField, TxChannel, ContinuousElectricalChannel, ContinuousMechanicalRotationChannel,
   ContinuousMechanicalTranslationChannel, PeriodicElectricalChannel, PeriodicElectricalComponent, SweepElectricalComponent, StepwiseElectricalChannel, 
