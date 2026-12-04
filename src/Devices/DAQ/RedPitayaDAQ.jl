@@ -116,6 +116,11 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
 end
 
 function _init(daq::RedPitayaDAQ)
+  # With an external trigger, the FPGA bypasses the counter trigger
+  if daq.params.useCounterTrigger && daq.params.triggerMode != ALL_INTERNAL
+    throw(ScannerConfigurationError("The counter trigger of the DAQ `$(deviceID(daq))` only works with `triggerMode = ALL_INTERNAL`, not with $(daq.params.triggerMode)."))
+  end
+
   # force all calibration transfer functions to be read from disk
   for channelID in keys(daq.params.channels)
     if isa(channel(daq, channelID), DAQTxChannelParams)

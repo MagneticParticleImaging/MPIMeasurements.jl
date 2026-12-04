@@ -55,6 +55,8 @@
 - `currentFrame` is computed from `currentSample` and `getTiming` for every DAQ and is no longer
   required. The progress of `MPIForceProtocol` counts frames without frame averages, like its
   total.
+- `RedPitayaDAQ`: `init` throws a `ScannerConfigurationError` for `useCounterTrigger = true`
+  with a `triggerMode` other than `ALL_INTERNAL`, where the counter trigger has no effect.
 - the new documentation page "Implementing a DAQ" describes what a new DAQ must provide.
 - fixes: `RobotBasedMagneticFieldStaticProtocol` no longer sends the uncalibrated sequence to the
   Red Pitaya again after `setup`.

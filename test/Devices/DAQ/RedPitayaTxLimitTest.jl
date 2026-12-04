@@ -44,3 +44,12 @@
     @test_throws "channel `tx2`" setTxParams(daq, Dict("tx1" => 0.0u"V"), Dict("tx1" => [0.1u"V"]), Dict("tx1" => [0.0u"rad"]), Dict("tx2" => [0.0u"V", 0.7u"V"]))
   end
 end
+
+@testitem "Red Pitaya counter trigger configuration" begin
+  # The configuration is checked before `init` connects to the Red Pitayas
+  params = MPIMeasurements.RedPitayaDAQParams(channels = Dict{String, MPIMeasurements.DAQChannelParams}(),
+    ips = String[], useCounterTrigger = true, triggerMode = MPIMeasurements.RedPitayaDAQServer.MASTER_EXTERNAL)
+  daq = RedPitayaDAQ(deviceID = "testRedPitaya", params = params, dependencies = Dict{String, Union{Device, Missing}}())
+  @test_throws MPIMeasurements.ScannerConfigurationError MPIMeasurements._init(daq)
+  @test_throws "only works with `triggerMode = ALL_INTERNAL`" MPIMeasurements._init(daq)
+end
