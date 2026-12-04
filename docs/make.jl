@@ -15,6 +15,7 @@ makedocs(
         "Framework Explanations" => Any[
             "Scanner" => "framework/scanner.md",
             "Devices" => "framework/devices.md",
+            "Implementing a DAQ" => "framework/daq.md",
             "Sequences" => "framework/sequences.md",
             "Protocols" => "framework/protocols.md",
             "Console Modes" => "framework/console.md",

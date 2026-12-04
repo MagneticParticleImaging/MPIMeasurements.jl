@@ -52,6 +52,7 @@
 - breaking: `currentSample` of a DAQ throws `SequenceNotRunningError` when no sequence is
   running, also for `RedPitayaDAQ` outside of the acquisition mode, where it returned a write
   pointer that no longer advanced.
+- the new documentation page "Implementing a DAQ" describes what a new DAQ must provide.
 - fixes: `RobotBasedMagneticFieldStaticProtocol` no longer sends the uncalibrated sequence to the
   Red Pitaya again after `setup`.
 - fixes: `TemperatureBuffer` no longer throws when a chunk completes several frames at once, and
