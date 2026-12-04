@@ -992,7 +992,7 @@ function frameAverageBufferSize(daq::RedPitayaDAQ, frameAverages)
   return samplesPerPeriod(daq.rpc), length(daq.rxChanIDs), periodsPerFrame(daq.rpc), frameAverages
 end
 
-function startProducer(channel::Channel, daq::RedPitayaDAQ, numFrames)
+function streamRxData!(channel::Channel, daq::RedPitayaDAQ, numFrames)
   # TODO How to signal end of sequences without any LUTs
   timing = nothing
   if !isnothing(daq.acqSeq)

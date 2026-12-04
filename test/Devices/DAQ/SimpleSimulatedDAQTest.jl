@@ -38,7 +38,7 @@ end
       @test MPIMeasurements.channelType(daq) == Array{Float32, 4}
       channel = Channel{MPIMeasurements.channelType(daq)}(32)
       MPIMeasurements.startTx(daq)
-      @test isnothing(MPIMeasurements.startProducer(channel, daq, 6))
+      @test isnothing(MPIMeasurements.streamRxData!(channel, daq, 6))
       MPIMeasurements.stopTx(daq)
       close(channel)
       frames = collect(channel)
@@ -68,12 +68,12 @@ end
       closedChannel = Channel{MPIMeasurements.channelType(daq)}(1)
       close(closedChannel)
       MPIMeasurements.startTx(daq)
-      @test_throws InvalidStateException MPIMeasurements.startProducer(closedChannel, daq, 1)
+      @test_throws InvalidStateException MPIMeasurements.streamRxData!(closedChannel, daq, 1)
       MPIMeasurements.stopTx(daq)
 
       setDAQParams!(daq; frameDelay = 0.01u"s")
       MPIMeasurements.startTx(daq)
-      @test (@elapsed MPIMeasurements.startProducer(Channel{MPIMeasurements.channelType(daq)}(32), daq, 6)) >= 0.06
+      @test (@elapsed MPIMeasurements.streamRxData!(Channel{MPIMeasurements.channelType(daq)}(32), daq, 6)) >= 0.06
       MPIMeasurements.stopTx(daq)
       setDAQParams!(daq; frameDelay = 0.0u"s")
     end

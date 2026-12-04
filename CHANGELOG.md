@@ -7,9 +7,9 @@
   `softwareTrigger!`, `enterConfigurationMode`, `interruptProducer` and `sampleRate`.
   `triggerSource` (default `:internal`) is optional. `startTx` and `stopTx` are no longer
   implemented per DAQ; they run these hooks.
-- breaking: `startProducer(channel, daq, numFrames)` no longer starts Tx, has no `isControlStep`
-  keyword and returns `nothing`. `asyncProducer` starts Tx, returns the end sample of the
-  sequence as before and stops Tx if the producer fails.
+- breaking: `startProducer` is renamed to `streamRxData!(channel, daq, numFrames)`; it no longer
+  starts Tx, has no `isControlStep` keyword and returns `nothing`. `asyncProducer` starts Tx,
+  returns the end sample of the sequence as before and stops Tx if the producer fails.
 - `endSequence`, `waitForMeasurement` and the new `waitForSequenceEnd` and `windowDuration`
   work for every DAQ. The waits of the Red Pitaya (`endSequence`, `rampDown`) no longer keep a
   CPU core busy.
@@ -37,7 +37,7 @@
 - breaking: a DAQ implements `numFramesToRead(daq)`, the number of frames of the sequence of the
   last `setup`. `asyncProducer(channel, daq)` reads this many frames and no longer takes a
   sequence.
-- `startProducer`, `channelType` and `AsyncBuffer` have defaults: the default producer reads
+- `streamRxData!`, `channelType` and `AsyncBuffer` have defaults: the default producer reads
   the frames with `readData` in chunks of about 0.1 s. A new DAQ only needs to implement them if
   this is too slow.
 - `RedPitayaDAQ`: the new function `periodsAsFrames!` delivers every drive-field period as a

@@ -5,7 +5,7 @@
   using Unitful
   using MPIMeasurements
   using MPIMeasurements: enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, triggerSource,
-    startProducer, interruptProducer, channelType, getTiming, currentSample, sampleRate, windowDuration,
+    streamRxData!, interruptProducer, channelType, getTiming, currentSample, sampleRate, windowDuration,
     rampDown, waitForMeasurement, waitForSequenceEnd, numFramesToRead, rxChannelIndicesMeasurement,
     rxChannelIndicesReference
 
@@ -19,7 +19,7 @@
     channel = Channel{channelType(daq)}(numFrames)
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
-    @test isnothing(startProducer(channel, daq, numFrames))
+    @test isnothing(streamRxData!(channel, daq, numFrames))
     waitForSequenceEnd(daq)
     @test currentSample(daq) >= getTiming(daq).finish
     softwareTrigger!(daq, false)
@@ -40,7 +40,7 @@
     channel = Channel{channelType(daq)}(numFrames)
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
-    producer = Threads.@spawn startProducer(channel, daq, numFrames)
+    producer = Threads.@spawn streamRxData!(channel, daq, numFrames)
     sleep(0.05)
     @test !istaskdone(producer)
     interruptProducer(daq)
@@ -72,7 +72,7 @@ end
 
 @testitem "DAQ contract: SimpleSimulatedDAQ" setup = [TestConfig, SimulatedScanner, SequenceFixtures, DAQContract] begin
   using Unitful
-  using MPIMeasurements: enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, startProducer,
+  using MPIMeasurements: enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, streamRxData!,
     interruptProducer, channelType, getTiming, currentSample, rampDown, waitForMeasurement
 
   daq = getDAQ(simulatedScanner)
@@ -133,7 +133,7 @@ end
     daq.failAtFrame = 3
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
-    @test_throws "communication error of the DAQ `my_daq_id` at frame 3" startProducer(channel, daq, numFrames)
+    @test_throws "communication error of the DAQ `my_daq_id` at frame 3" streamRxData!(channel, daq, numFrames)
     @test Base.n_avail(channel) == 2
     softwareTrigger!(daq, false)
     enterConfigurationMode(daq)
@@ -144,7 +144,7 @@ end
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
     daq.responding = false
-    producer = Threads.@spawn startProducer(Channel{channelType(daq)}(numFrames), daq, numFrames)
+    producer = Threads.@spawn streamRxData!(Channel{channelType(daq)}(numFrames), daq, numFrames)
     @test_throws "does not respond" currentSample(daq)
     @test_throws "does not respond" rampDown(daq)
     sleep(0.05)
@@ -170,7 +170,7 @@ end
 
   testTiming(daq)
   testTriggerWindow(daq, numFrames)
-  # The frames of this short window fit into one chunk of the default `startProducer`
+  # The frames of this short window fit into one chunk of the default `streamRxData!`
   @test daq.calls == [:setup, :enterAcquisitionMode, :softwareTriggerOn, :readData, :softwareTriggerOff,
     :enterConfigurationMode, :enterConfigurationMode]
 

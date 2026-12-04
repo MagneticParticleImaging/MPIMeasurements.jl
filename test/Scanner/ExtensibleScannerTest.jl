@@ -77,7 +77,7 @@
   MPIMeasurements.rxChannelIndicesMeasurement(daq::FlexibleDAQ) = [1]
   MPIMeasurements.rxChannelIndicesReference(daq::FlexibleDAQ) = Int[]
 
-  # The default `startProducer` reads the frames with `readData`
+  # The default `streamRxData!` reads the frames with `readData`
   function MPIMeasurements.readData(daq::FlexibleDAQ, startFrame, numFrames)
     push!(daq.calls, :readData)
     while daq.blockProducer && !daq.interrupted[]

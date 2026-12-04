@@ -317,7 +317,7 @@ end
 numFramesToRead(daq::SimpleSimulatedDAQ) = daq.numFrames
 
 # Writes one frame per chunk after the frame delay of the simulation
-function startProducer(channel::Channel, daq::SimpleSimulatedDAQ, numFrames)
+function streamRxData!(channel::Channel, daq::SimpleSimulatedDAQ, numFrames)
   for frame in 1:numFrames
     deadline = time() + ustrip(u"s", daq.params.frameDelay)
     # A DAQ that does not respond delivers nothing until the producer is interrupted

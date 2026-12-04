@@ -9,7 +9,7 @@
 # (default 30; a frame of "1DSequence" takes 0.1 s) and `abortAfter` the time in seconds after the
 # trigger at which the second window is aborted (default: half of the window duration).
 using MPIMeasurements
-using MPIMeasurements: setup, startProducer, interruptProducer, channelType, getTiming, currentSample,
+using MPIMeasurements: setup, streamRxData!, interruptProducer, channelType, getTiming, currentSample,
   sampleRate, windowDuration, rampDown, triggerSource, asyncProducer, endSequence, numFramesToRead,
   readData, rxChannelIndicesMeasurement, rxChannelIndicesReference, AbstractDAQ
 using Unitful
@@ -47,7 +47,7 @@ try
   setup(daq, sequence)
   channel = Channel{channelType(daq)}(Inf)
   startTx(daq)
-  producer = Threads.@spawn startProducer(channel, daq, numFrames)
+  producer = Threads.@spawn streamRxData!(channel, daq, numFrames)
   sleep(abortAfter)
   before = currentSample(daq)
   rampTime = @elapsed reached = rampDown(daq)
@@ -75,13 +75,13 @@ try
 
   println("
 === 4. Complete window read with readData ===")
-  # The default `startProducer` of all DAQs reads the frames with `readData` in chunks of ~0.1 s
+  # The default `streamRxData!` of all DAQs reads the frames with `readData` in chunks of ~0.1 s
   setup(daq, sequence)
   @info "Frames" numFramesToRead(daq) numFrames rxChannelIndicesMeasurement(daq) rxChannelIndicesReference(daq)
   channel = Channel{Array{Float32, 4}}(Inf)
   startTx(daq)
   try
-    elapsed = @elapsed invoke(startProducer, Tuple{Channel, AbstractDAQ, Any}, channel, daq, numFramesToRead(daq))
+    elapsed = @elapsed invoke(streamRxData!, Tuple{Channel, AbstractDAQ, Any}, channel, daq, numFramesToRead(daq))
     endSequence(daq, getTiming(daq).finish)
   catch
     stopTx(daq)
