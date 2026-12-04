@@ -7,7 +7,7 @@
   using MPIMeasurements: enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, triggerSource,
     streamRxData!, interruptProducer, channelType, getTiming, currentSample, sampleRate, windowDuration,
     rampDown, waitForMeasurement, waitForSequenceEnd, numFramesToRead, rxChannelIndicesMeasurement,
-    rxChannelIndicesReference
+    rxChannelIndicesReference, currentFrame
 
   export testTriggerWindow, testInterruptProducer, testRampDown, testTiming
 
@@ -19,9 +19,11 @@
     channel = Channel{channelType(daq)}(numFrames)
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
+    @test 0 <= currentFrame(daq) <= numFrames
     @test isnothing(streamRxData!(channel, daq, numFrames))
     waitForSequenceEnd(daq)
     @test currentSample(daq) >= getTiming(daq).finish
+    @test currentFrame(daq) == numFrames
     softwareTrigger!(daq, false)
     enterConfigurationMode(daq)
     enterConfigurationMode(daq)

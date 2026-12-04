@@ -63,7 +63,6 @@ Base.@kwdef mutable struct SimpleSimulatedDAQ <: AbstractDAQ
   rxChanIDs::Vector{String} = []
   refChanIDs::Vector{String} = []
 
-  currentFrame::Int64 = 1
   currentPeriod::Int64 = 1
 end
 
@@ -210,10 +209,6 @@ function rampDown(daq::SimpleSimulatedDAQ)
   return min(current, rampEnd)
 end
 
-function currentFrame(daq::SimpleSimulatedDAQ)
-  return daq.currentFrame
-end
-
 function currentPeriod(daq::SimpleSimulatedDAQ)
   return daq.currentPeriod
 end
@@ -308,7 +303,6 @@ function readDataPeriods(daq::SimpleSimulatedDAQ, startPeriod::Integer, numPerio
 
   totalPeriods = daq.currentPeriod+numPeriods
   daq.currentPeriod = totalPeriods % daq.numPeriodsPerFrame
-  daq.currentFrame = totalPeriods ÷ daq.numPeriodsPerFrame
 
   return uMeas, uRef, reshape(t, (daq.rxNumSamplingPoints, numPeriods))
 end

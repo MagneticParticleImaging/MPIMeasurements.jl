@@ -28,6 +28,9 @@
     protocol = newProtocol()
     withExecution(simulatedScanner, protocol) do user
       @test timedwait(() -> protocol.measuring, 30.0) == :ok
+      progress = request(user, ProgressQueryEvent())
+      @test progress.total == 3
+      @test 0 <= progress.done <= 3
       @test (@elapsed @test request(user, CancelEvent()) == OperationSuccessfulEvent(CancelEvent())) < 4.0
       @test executionEnded(protocol)
     end

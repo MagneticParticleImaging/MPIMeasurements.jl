@@ -71,9 +71,11 @@ The DAQ describes the time axis of a trigger window in samples, counted from the
 - [`MPIMeasurements.sampleRate`](@ref) returns the rate of these samples, as a `Unitful`
   frequency. If the DAQ decimates, it counts decimated samples.
 
-From these, the framework computes [`MPIMeasurements.windowDuration`](@ref),
-[`MPIMeasurements.waitForMeasurement`](@ref) and [`MPIMeasurements.waitForSequenceEnd`](@ref)
-for every DAQ.
+From these and [`MPIMeasurements.numFramesToRead`](@ref), the framework computes
+[`MPIMeasurements.windowDuration`](@ref), [`MPIMeasurements.currentFrame`](@ref) (for progress
+displays), [`MPIMeasurements.waitForMeasurement`](@ref) and
+[`MPIMeasurements.waitForSequenceEnd`](@ref) for every DAQ. `currentFrame` assumes that the
+measurement part from `start` to `down` consists of the frames only.
 
 ## Receive data
 
@@ -175,7 +177,6 @@ Besides the functions every `Device` implements (`_init`, `neededDependencies`,
 | `getTiming(daq)` | `(start, down, finish)` in samples since the trigger |
 | `currentSample(daq)` | samples since the trigger; throws `SequenceNotRunningError(daq)` without a running sequence |
 | `sampleRate(daq)` | rate of these samples |
-| `currentFrame(daq)` | frame of the running sequence, for progress displays |
 | `rampDown(daq)` | ramp down early, wait for the end of the ramp and return the reached sample; also returns once the trigger is off; throws if the DAQ does not respond; may run in parallel to the producer |
 | `readData(daq, startFrame, numFrames)` | frames of the running sequence |
 | `numFramesToRead(daq)` | frames per trigger window for the last `setup` |
@@ -204,7 +205,7 @@ specific to one DAQ and not part of the interface.
 using MPIMeasurements, Unitful
 import MPIMeasurements: _init, neededDependencies, optionalDependencies, channel, setup,
   enterAcquisitionMode, enterConfigurationMode, softwareTrigger!, getTiming, currentSample,
-  sampleRate, currentFrame, rampDown, readData, numFramesToRead, interruptProducer,
+  sampleRate, rampDown, readData, numFramesToRead, interruptProducer,
   rxChannelIndicesMeasurement, rxChannelIndicesReference, numComponentsMax
 
 Base.@kwdef struct MyDAQParams <: DAQParams
@@ -263,6 +264,7 @@ MPIMeasurements.currentSample
 MPIMeasurements.SequenceNotRunningError
 MPIMeasurements.sampleRate
 MPIMeasurements.windowDuration
+MPIMeasurements.currentFrame
 MPIMeasurements.rampDown
 MPIMeasurements.readData
 MPIMeasurements.numFramesToRead

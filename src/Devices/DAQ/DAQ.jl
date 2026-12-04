@@ -214,7 +214,6 @@ end
 #include("Plotting.jl")
 #include("Parameters.jl")
 
-@mustimplement currentFrame(daq::AbstractDAQ)
 
 #### Trigger window ####
 # A trigger window is one run of the sequence set up by `setup`: `enterAcquisitionMode`, trigger
@@ -346,6 +345,19 @@ function waitForSample(daq::AbstractDAQ, sample)
   while currentSample(daq) < sample
     sleep(0.01)
   end
+end
+
+"""
+    currentFrame(daq::AbstractDAQ)
+
+Return the number of frames of the running sequence that are complete, from `0` to
+[`numFramesToRead`](@ref), computed from [`currentSample`](@ref) and [`getTiming`](@ref).
+"""
+function currentFrame(daq::AbstractDAQ)
+  timing = getTiming(daq)
+  numFrames = numFramesToRead(daq)
+  samplesPerFrame = (timing.down - timing.start) ÷ numFrames
+  return clamp((currentSample(daq) - timing.start) ÷ samplesPerFrame, 0, numFrames)
 end
 
 """

@@ -163,7 +163,8 @@ end
 function handleEvent(protocol::MPIForceProtocol, event::ProgressQueryEvent)
   reply = nothing
   framesTotal = acqNumFrames(protocol.params.sequence)
-  framesDone = protocol.measuring ? currentFrame(getDAQ(protocol.scanner)) : 0
+  # The DAQ counts every frame of a frame average
+  framesDone = protocol.measuring ? currentFrame(getDAQ(protocol.scanner)) ÷ acqNumFrameAverages(protocol.params.sequence) : 0
   reply = ProgressEvent(framesDone, framesTotal, protocol.unit, event)
   put!(protocol.biChannel, reply)
 end

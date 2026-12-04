@@ -1450,7 +1450,6 @@ function setTxParams(daq::RedPitayaDAQ, offsets::Dict{String, typeof(1.0u"V")},a
   setTxParams(daq, offsetsFloat, amplitudesFloat, phasesFloat, awgFloat)
 end
 
-currentFrame(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentFrame(daq.rpc)
 currentPeriod(daq::RedPitayaDAQ) = RedPitayaDAQServer.currentPeriod(daq.rpc)
 
 # Frames of the cluster view if there is one, as `RedPitayaAsyncBuffer` passes them on

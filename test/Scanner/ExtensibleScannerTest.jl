@@ -92,10 +92,6 @@
     daq.interrupted[] = true
   end
 
-  function MPIMeasurements.currentFrame(daq::FlexibleDAQ)
-      return 1;
-  end
-
   function MPIMeasurements.currentPeriod(daq::FlexibleDAQ)
       return 1;
   end

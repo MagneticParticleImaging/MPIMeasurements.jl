@@ -52,6 +52,9 @@
 - breaking: `currentSample` of a DAQ throws `SequenceNotRunningError` when no sequence is
   running, also for `RedPitayaDAQ` outside of the acquisition mode, where it returned a write
   pointer that no longer advanced.
+- `currentFrame` is computed from `currentSample` and `getTiming` for every DAQ and is no longer
+  required. The progress of `MPIForceProtocol` counts frames without frame averages, like its
+  total.
 - the new documentation page "Implementing a DAQ" describes what a new DAQ must provide.
 - fixes: `RobotBasedMagneticFieldStaticProtocol` no longer sends the uncalibrated sequence to the
   Red Pitaya again after `setup`.
