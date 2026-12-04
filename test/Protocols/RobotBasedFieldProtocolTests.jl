@@ -29,7 +29,7 @@
   # Sped up, the sequence is over before the field is measured
   setDAQParams!(daq; speedUp = 1e6)
   @test_logs (:warn, "Magnetic field was measured too late") (:warn, "Magnetic field was measured too late") min_level = Base.CoreLogging.Warn measure(protocol)
-  @test_throws "is not running" MPIMeasurements.currentSample(daq)
+  @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
 
   close(simulatedScanner)
 end

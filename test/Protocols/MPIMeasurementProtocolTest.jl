@@ -65,7 +65,7 @@
       @test executionEnded(protocol)
       @test !istaskfailed(protocol.executeTask)
     end
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
 
     # The background measurement of the previous execution is reused
     protocol.params.reuseLastBGMeas = true
@@ -97,7 +97,7 @@
     end
     # The producer ends the sequence
     @test timedwait(() -> istaskdone(protocol.seqMeasState.producer), 30.0) == :ok
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     setDAQParams!(daq; frameDelay = 0.0u"s")
   end
 

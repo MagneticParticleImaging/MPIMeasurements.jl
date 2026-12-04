@@ -111,6 +111,8 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
   presamples::Integer = 0
   "Whether the next trigger window uses the counter trigger, see `enableCounterTrigger!`"
   counterTriggerRequested::Bool = false
+  "Set by `enterAcquisitionMode`, reset by `enterConfigurationMode`."
+  acquisitionMode::Bool = false
 end
 
 function _init(daq::RedPitayaDAQ)
@@ -532,7 +534,8 @@ function getTiming(daq::RedPitayaDAQ)
   return sampleTiming
 end
 
-currentSample(daq::RedPitayaDAQ) = currentWP(daq.rpc)
+# Outside of the acquisition mode the write pointer stands still, so a wait on it would not end
+currentSample(daq::RedPitayaDAQ) = daq.acquisitionMode ? currentWP(daq.rpc) : throw(SequenceNotRunningError(daq))
 
 function rampDown(daq::RedPitayaDAQ)
   execute!(daq.rpc) do batch
@@ -1221,6 +1224,7 @@ function enterAcquisitionMode(daq::RedPitayaDAQ)
     counterTrigger_enabled!(daq.rpc, false)
   end
   serverMode!(daq.rpc, ACQUISITION)
+  daq.acquisitionMode = true
 end
 
 function softwareTrigger!(daq::RedPitayaDAQ, on::Bool)
@@ -1255,6 +1259,7 @@ function enterConfigurationMode(daq::RedPitayaDAQ)
   # We just always make sure to disable the counter trigger
   counterTrigger_enabled!(daq.rpc, false)
   daq.counterTriggerRequested = false
+  daq.acquisitionMode = false
 
   @debug "Stopped tx"
 end

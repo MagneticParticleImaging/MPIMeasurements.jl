@@ -192,7 +192,7 @@ end
 function currentSample(daq::SimpleSimulatedDAQ)
   checkResponding(daq)
   txStart = daq.txStart
-  isnothing(txStart) && error("Tx of the simple simulated DAQ `$(deviceID(daq))` is not running.")
+  isnothing(txStart) && throw(SequenceNotRunningError(daq))
   return samplesSince(daq, txStart)
 end
 

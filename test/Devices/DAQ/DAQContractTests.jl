@@ -15,7 +15,7 @@
   function testTriggerWindow(daq, numFrames)
     @test numFramesToRead(daq) == numFrames
     @test triggerSource(daq) in (:internal, :external)
-    @test_throws "is not running" currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError currentSample(daq)
     channel = Channel{channelType(daq)}(numFrames)
     enterAcquisitionMode(daq)
     softwareTrigger!(daq, true)
@@ -25,7 +25,7 @@
     softwareTrigger!(daq, false)
     enterConfigurationMode(daq)
     enterConfigurationMode(daq)
-    @test_throws "is not running" currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError currentSample(daq)
     close(channel)
     chunks = collect(channel)
     @test all(chunk -> chunk isa Array{Float32, 4}, chunks)
@@ -47,7 +47,7 @@
     @test timedwait(() -> istaskdone(producer), 2.0) == :ok
     softwareTrigger!(daq, false)
     enterConfigurationMode(daq)
-    @test_throws "is not running" currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError currentSample(daq)
   end
 
   # `rampDown` during the measurement returns a sample position of the window

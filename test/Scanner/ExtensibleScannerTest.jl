@@ -65,7 +65,7 @@
 
   numSamples(daq::FlexibleDAQ) = daq.numFrames * daq.params.samplesPerPeriod
   MPIMeasurements.getTiming(daq::FlexibleDAQ) = (start = 0, down = numSamples(daq), finish = numSamples(daq))
-  MPIMeasurements.currentSample(daq::FlexibleDAQ) = daq.trigger ? numSamples(daq) : error("The sequence of the flexible DAQ is not running.")
+  MPIMeasurements.currentSample(daq::FlexibleDAQ) = daq.trigger ? numSamples(daq) : throw(MPIMeasurements.SequenceNotRunningError(daq))
   MPIMeasurements.sampleRate(daq::FlexibleDAQ) = uconvert(u"Hz", daq.params.samplesPerPeriod * daq.params.sendFrequency)
 
   function MPIMeasurements.rampDown(daq::FlexibleDAQ)

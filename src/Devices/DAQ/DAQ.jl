@@ -242,7 +242,7 @@ function enterAcquisitionMode end
 
 Return to the configuration mode once the trigger is off. Returns when the sequence has stopped,
 can be called more than once and does not change the trigger. Afterwards, `currentSample` throws
-an error that contains "is not running".
+a [`SequenceNotRunningError`](@ref).
 """
 function enterConfigurationMode end
 @mustimplement enterConfigurationMode(daq::AbstractDAQ)
@@ -307,8 +307,8 @@ function getTiming end
 """
     currentSample(daq::AbstractDAQ)
 
-Return the number of samples since the trigger. Throws an error that contains "is not running"
-when the DAQ has no running sequence.
+Return the number of samples since the trigger. Throws a [`SequenceNotRunningError`](@ref) when
+the DAQ has no running sequence.
 """
 function currentSample end
 @mustimplement currentSample(daq::AbstractDAQ)

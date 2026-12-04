@@ -38,7 +38,7 @@ end
     channel = Channel{MPIMeasurements.channelType(daq)}(32)
     @test MPIMeasurements.asyncProducer(channel, protocol, sequence) == MPIMeasurements.getTiming(daq).finish
     @test Base.n_avail(channel) == 6
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     @test getACStatus(su) == false
     @test state(robot) == MPIMeasurements.READY
 
@@ -46,7 +46,7 @@ end
     closedChannel = Channel{MPIMeasurements.channelType(daq)}(1)
     close(closedChannel)
     @test_throws InvalidStateException MPIMeasurements.asyncProducer(closedChannel, protocol, sequence)
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     @test getACStatus(su) == false
     @test state(robot) == MPIMeasurements.READY
   end

@@ -19,7 +19,7 @@
       @test executionEnded(protocol)
       @test !istaskfailed(protocol.executeTask)
     end
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
   end
 
   # Slowed down, the sequence takes 4.8 s and is ramped down early
@@ -31,7 +31,7 @@
       @test (@elapsed @test request(user, CancelEvent()) == OperationSuccessfulEvent(CancelEvent())) < 4.0
       @test executionEnded(protocol)
     end
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
   end
 
   @testset "Stop" begin
@@ -42,7 +42,7 @@
       @test_broken request(user, PauseEvent()) == OperationSuccessfulEvent(StopEvent())
       @test executionEnded(protocol)
     end
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
   end
 
   close(simulatedScanner)

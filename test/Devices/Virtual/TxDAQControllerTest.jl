@@ -64,7 +64,7 @@ end
     numSteps(logs) = count(log -> startswith(string(log.message), "CONTROL STEP"), logs)
     controlledComponent(cont) = components(first(periodicElectricalTxChannels(MPIMeasurements.getControlResult(cont))))[1]
     function devicesReleased()
-      @test_throws "is not running" MPIMeasurements.currentSample(daq)
+      @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
       @test !amp.state
       @test !su.acPowerEnabled
       @test tempControl.controlEnabled

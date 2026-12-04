@@ -31,7 +31,8 @@ end
     # 625 samples × 2 periods × 3 frames × 2 frame averages, without ramps
     numSamples = 7500
     @test MPIMeasurements.getTiming(daq) == (start = 0, down = numSamples, finish = numSamples)
-    @test_throws "is not running" MPIMeasurements.currentSample(daq)
+    @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
+    @test_throws "the sequence of the DAQ `my_daq_id` is not running" MPIMeasurements.currentSample(daq)
 
     @testset "Producer" begin
       @test MPIMeasurements.channelType(daq) == Array{Float32, 4}
@@ -85,12 +86,12 @@ end
       @test MPIMeasurements.inMeasurement(daq)
       @test 0 <= MPIMeasurements.rampDown(daq) < numSamples
       MPIMeasurements.endSequence(daq, 100)
-      @test_throws "is not running" MPIMeasurements.currentSample(daq)
+      @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
 
       setDAQParams!(daq; speedUp = 1.0)
       MPIMeasurements.startTx(daq)
       MPIMeasurements.endSequence(daq, numSamples)
-      @test_throws "is not running" MPIMeasurements.currentSample(daq)
+      @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
       MPIMeasurements.startTx(daq)
       sleep(0.01)
       @test !MPIMeasurements.inMeasurement(daq)
