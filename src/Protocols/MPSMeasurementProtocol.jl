@@ -353,7 +353,7 @@ function handleEvent(protocol::MPSMeasurementProtocol, event::ProgressQueryEvent
   reply = nothing
   if !isnothing(protocol.seqMeasState)
     framesTotal = protocol.seqMeasState.numFrames
-    measFramesDone = protocol.seqMeasState.sequenceBuffer.target.counter-1
+    measFramesDone = protocol.seqMeasState.sequenceBuffer.target.target.counter-1
     framesDone = length(unique(protocol.patchPermutation[1:measFramesDone]))-1
     reply = ProgressEvent(framesDone, framesTotal, protocol.unit, event)
   else
