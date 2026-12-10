@@ -34,74 +34,61 @@ function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, refBuffers::Uni
   return measState
 end
 
-asyncProducer(channel, protocol, sequence::ControlSequence) = asyncProducer(channel, protocol, sequence.targetSequence)
-function asyncProducer(channel::Channel, protocol::Protocol, sequence::Sequence)
+"""
+    withArmedScanner(f, protocol, sequence)
+
+Configures the scanner of `protocol` for `sequence` (the sequence of the user, with nominal
+field strengths), arms it, runs `f()` and disarms it afterwards into the state in which the
+measurement began. If `f` fails, its error is thrown and a failing `disarm` is logged;
+otherwise a failing `disarm` throws.
+"""
+function withArmedScanner(f, protocol::Protocol, sequence::Sequence)
   scanner_ = scanner(protocol)
-  su = getSurveillanceUnit(scanner_) # Maybe also support multiple SU units?
-  tempControl = getTemperatureController(scanner_)
-  robots = getRobots(scanner_)
-
-  amps = getRequiredAmplifiers(scanner_, sequence)
-  
-  endSample = nothing
+  configure(scanner_, sequence)
+  back = state(scanner_) == SC_PREPARED ? SC_PREPARED : SC_SYSTEM_ON
+  arm(scanner_)
+  completed = false
   try
-    if !isnothing(su)
-      enableACPower(su)
-      # TODO Send expected enable time to SU
-    end
-    if !isnothing(tempControl)
-      disableControl(tempControl)
-    end
-    for robot in robots
-      disable(robot)
-    end
-    turnOn(amps)
-
-    daq = getDAQ(scanner_)
-    endSample = asyncProducer(channel, daq)
+    result = f()
+    completed = true
+    return result
   finally
     try
-      daq = getDAQ(scanner_)
-      if !isnothing(endSample)
-        endSequence(daq, endSample)
-      end
-    catch ex
-      @error "Could not stop tx"
-      @error ex
-    end 
-    for amp in amps
-      try
-        turnOff(amp)
-      catch ex
-        @error "Could not turn off amplifier $(deviceID(amp))"
-        @error ex
-      end
-    end
-    try 
-      if !isnothing(su)
-        disableACPower(su)
-      end
-    catch ex
-      @error "Could not disable su"
-      @error ex
-    end
-    try 
-      if !isnothing(tempControl)
-        enableControl(tempControl)
-      end
-    catch ex
-      @error "Could not enable heating control"
-      @error ex
-    end
-    for robot in robots
-      try
-        enable(robot)
-      catch ex
-        @error "Could not turn off roboter $(deviceID(robot))"
-      @error ex 
-      end
+      disarm(scanner_; target = back)
+    catch e
+      completed && rethrow()
+      @error "Could not disarm the scanner after a failed measurement" exception = (e, catch_backtrace())
     end
   end
+end
+
+"""
+    runSequenceHandlingEvents(protocol, buffer)
+
+Runs one trigger window into `buffer` (`runSequence(buffer, scanner)`) on the producer thread of
+the scanner, as `protocol.seqMeasState.producer`, and handles the events of `protocol` until it
+ends. After a cancel request the window still runs to the end of its sequence; then a
+`CancelException` is thrown. A failed window throws a `TaskFailedException`.
+"""
+function runSequenceHandlingEvents(protocol::Protocol, buffer::StorageBuffer)
+  scanner_ = scanner(protocol)
+  producer = @tspawnat scanner_.generalParams.producerThreadID runSequence(buffer, scanner_)
+  protocol.seqMeasState.producer = producer
+  while !istaskdone(producer)
+    handleEvents(protocol)
+    protocol.cancelled && break
+    sleep(0.05)
+  end
+  if protocol.cancelled
+    try
+      wait(producer)
+    catch e
+      @error "The trigger window failed after the cancel request" exception = e
+    end
+    throw(CancelException())
+  end
+  wait(producer)
+  return nothing
 end
 
 # Push every chunk of `channel` into `buffer` until the channel is closed and empty

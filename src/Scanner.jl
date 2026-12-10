@@ -3,7 +3,7 @@ import Base: convert
 export MPIScanner, MPIScannerGeneral, scannerBoreSize, scannerFacility,
        scannerManufacturer, scannerName, scannerTopology, scannerGradient, scannerDatasetStore,
        name, configDir, generalParams, getDevice, getDevices, Device, Devices, getSequenceList,
-       asyncMeasurement, SequenceMeasState, asyncProducer,
+       withArmedScanner, SequenceMeasState, asyncProducer,
        getProtocolList, getTransferFunctionList
 
 """

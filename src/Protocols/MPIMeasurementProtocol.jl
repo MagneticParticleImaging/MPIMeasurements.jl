@@ -138,49 +138,15 @@ function performMeasurement(protocol::MPIMeasurementProtocol)
 end
 
 function measurement(protocol::MPIMeasurementProtocol)
-  # Start async measurement
   protocol.measuring = true
-  measState = asyncMeasurement(protocol)
-  producer = measState.producer
-  consumer = measState.consumer
-
-  # Handle events
-  while !istaskdone(consumer)
-    handleEvents(protocol)
-    protocol.cancelled && throw(CancelException())
-    sleep(0.05)
+  setupMeasurement(protocol)
+  withArmedScanner(protocol, protocol.params.sequence) do
+    runSequenceHandlingEvents(protocol, protocol.seqMeasState.sequenceBuffer)
   end
   protocol.measuring = false
-
-  # Check tasks
-  ex = nothing
-  if Base.istaskfailed(producer)
-    currExceptions = current_exceptions(producer)
-    @error "Producer failed" exception = (currExceptions[end][:exception], stacktrace(currExceptions[end][:backtrace]))
-    for i in 1:length(currExceptions) - 1
-      stack = currExceptions[i]
-      @error stack[:exception] trace = stacktrace(stack[:backtrace])
-    end
-    ex = currExceptions[1][:exception]
-  end
-  if Base.istaskfailed(consumer)
-    currExceptions = current_exceptions(consumer)
-    @error "Consumer failed" exception = (currExceptions[end][:exception], stacktrace(currExceptions[end][:backtrace]))
-    for i in 1:length(currExceptions) - 1
-      stack = currExceptions[i]
-      @error stack[:exception] trace = stacktrace(stack[:backtrace])
-    end
-    if isnothing(ex)
-      ex = currExceptions[1][:exception]
-    end
-  end
-  if !isnothing(ex)
-    throw(ErrorException("Measurement failed, see logged exceptions and stacktraces"))
-  end
-
 end
 
-function asyncMeasurement(protocol::MPIMeasurementProtocol)
+function setupMeasurement(protocol::MPIMeasurementProtocol)
   scanner_ = scanner(protocol)
   sequence = protocol.params.sequence
   daq = getDAQ(scanner_)
@@ -194,9 +160,6 @@ function asyncMeasurement(protocol::MPIMeasurementProtocol)
     push!(deviceBuffer, TemperatureBuffer(getTemperatureSensor(scanner_), acqNumFrames(protocol.params.sequence)))
   end
   protocol.seqMeasState = SequenceMeasState(daq, sequence; deviceBuffers = deviceBuffer)
-  protocol.seqMeasState.producer = @tspawnat scanner_.generalParams.producerThreadID asyncProducer(protocol.seqMeasState.channel, protocol, sequence)
-  bind(protocol.seqMeasState.channel, protocol.seqMeasState.producer)
-  protocol.seqMeasState.consumer = @tspawnat scanner_.generalParams.consumerThreadID asyncConsumer(protocol.seqMeasState)
   return protocol.seqMeasState
 end
 

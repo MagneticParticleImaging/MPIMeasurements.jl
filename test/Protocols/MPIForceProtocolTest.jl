@@ -41,8 +41,10 @@
     protocol = newProtocol()
     withExecution(simulatedScanner, protocol) do user
       @test timedwait(() -> protocol.measuring, 30.0) == :ok
-      # Confirming the stop fails with an `UndefVarError` and ends the protocol
-      @test_broken request(user, PauseEvent()) == OperationSuccessfulEvent(StopEvent())
+      # The stop ramps down and ends the experiment early; the protocol then finishes
+      @test request(user, PauseEvent()) == OperationSuccessfulEvent(StopEvent())
+      @test nextEvent(user) isa FinishedNotificationEvent
+      put!(user, FinishedAckEvent())
       @test executionEnded(protocol)
     end
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)

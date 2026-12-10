@@ -105,47 +105,28 @@ function performExperiment(protocol::MPIForceProtocol)
   end
   setup(daq, sequence)
 
-  su = getSurveillanceUnit(protocol.scanner)
-  tempControl = getTemperatureController(protocol.scanner)
-  amps = getRequiredAmplifiers(protocol.scanner, protocol.params.sequence)
-  if !isnothing(su)
-    enableACPower(su)
-  end
-  if !isnothing(tempControl)
-    disableControl(tempControl)
-  end
-  @sync for amp in amps
-    @async turnOn(amp)
-  end
-  startTx(daq)
   timing = getTiming(daq)
 
-
-  # Handle events
-  finish = timing.finish
-  while currentSample(daq) < timing.finish
-    handleEvents(protocol)
-    if protocol.cancelled || protocol.stopped
-      finish = rampDown(daq)
-      break
+  # A stop or cancel request ramps the fields down and ends the trigger window early
+  try
+    withArmedScanner(protocol, protocol.params.sequence) do
+      runSequence(protocol.scanner) do
+        while currentSample(daq) < timing.finish
+          handleEvents(protocol)
+          if protocol.cancelled || protocol.stopped
+            rampDown(daq)
+            throw(CancelException())
+          end
+        end
+      end
     end
-  end
-
-  # TODO Do the following in finally block
-  endSequence(daq, finish)
-  @sync for amp in amps
-    @async turnOff(amp)
-  end
-  if !isnothing(tempControl)
-    enableControl(tempControl)
-  end
-  if !isnothing(su)
-    disableACPower(su)
+  catch e
+    (e isa CancelException && protocol.stopped && !protocol.cancelled) || rethrow()
   end
   protocol.measuring = false
 
   if protocol.stopped
-    put!(protocol.biChannel, OperationSuccessfulEvent(StopEven()))
+    put!(protocol.biChannel, OperationSuccessfulEvent(StopEvent()))
   end
   if protocol.cancelled
     throw(CancelException())

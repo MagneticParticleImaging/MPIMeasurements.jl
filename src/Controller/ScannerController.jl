@@ -1,6 +1,6 @@
 export MeasurementConfig, startup, highPowerOn, highPowerOff, configure, isConfigured, activeConfig,
   prepare, unprepare, arm, disarm, startAcquisition, finishAcquisition, acknowledgeFault, errorId,
-  waitForState, attachController!, attachScanner!
+  waitForState, attachController!, attachScanner!, runSequence
 
 """
     MeasurementConfig(scanner, sequence)
@@ -164,6 +164,67 @@ function finishAcquisition(c::ScannerController; aborted::Bool = false)
   end
   return nothing
 end
+
+"""
+    runSequence(f, controller)
+    runSequence(f, scanner)
+
+One trigger window: `startAcquisition`, then `f()` while the sequence of the last `setup` runs,
+then wait for the end of the sequence (ramps included) and `finishAcquisition`. Returns the
+result of `f`. If `f` fails, the window ends with `finishAcquisition(controller; aborted =
+true)` without waiting for the end of the sequence, and the error is thrown.
+"""
+function runSequence(f, c::ScannerController)
+  daq = getDAQ(c)
+  startAcquisition(c)
+  completed = false
+  try
+    result = f()
+    isnothing(daq) || waitForSequenceEnd(daq)
+    completed = true
+    return result
+  finally
+    finishAcquisition(c; aborted = !completed)
+  end
+end
+
+"""
+    runSequence(channel::Channel, controller)
+
+One trigger window that writes the receive data of the window as chunks to `channel`
+(`streamRxData!`). Returns the sample position at which the sequence ends.
+"""
+function runSequence(channel::Channel, c::ScannerController)
+  daq = getDAQ(c)
+  isnothing(daq) && throw(ScannerConfigurationError("The scanner has no DAQ to read a trigger window from."))
+  runSequence(() -> streamRxData!(channel, daq, numFramesToRead(daq)), c)
+  return getTiming(daq).finish
+end
+
+"""
+    runSequence(buffer::StorageBuffer, controller)
+
+One trigger window whose receive data goes into `buffer`: reads in the calling task and drains
+the chunks into `buffer` on the consumer thread of the scanner. When it returns, `buffer` holds
+all data of the window. Errors of reading and of the buffer are thrown.
+"""
+function runSequence(buffer::StorageBuffer, c::ScannerController)
+  daq = getDAQ(c)
+  isnothing(daq) && throw(ScannerConfigurationError("The scanner has no DAQ to read a trigger window from."))
+  channel = Channel{channelType(daq)}(32)
+  consumer = @tspawnat scanner(c).generalParams.consumerThreadID drain!(buffer, channel)
+  # A failed consumer closes the channel, so that the producer does not block on a full channel
+  bind(channel, consumer)
+  try
+    return runSequence(channel, c)
+  finally
+    close(channel)
+    wait(consumer)
+  end
+end
+
+runSequence(f, scanner::MPIScanner) = runSequence(f, scanner.controller)
+runSequence(x::Union{Channel, StorageBuffer}, scanner::MPIScanner) = runSequence(x, scanner.controller)
 
 function _disableRobots(c::ScannerController)
   isnothing(scanner(c)) && return

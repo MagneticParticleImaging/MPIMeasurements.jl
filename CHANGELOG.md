@@ -20,7 +20,21 @@
 - devices can use the controller by adding a method to `attachController!(device, controller)`.
 - the scanner refuses a DAQ whose trigger source (`triggerSource`) differs from the one its
   controller expects (`:internal` for the `VirtualScannerController`).
-- the protocols do not use the controller yet; they switch the devices as before.
+- `runSequence(f, scanner)` runs one trigger window (`startAcquisition`, `f()`, end of the
+  sequence, `finishAcquisition`); `runSequence(channel, scanner)` writes the receive data to a
+  channel, `runSequence(buffer, scanner)` into a buffer chain. `withArmedScanner(f, protocol,
+  sequence)` configures and arms the scanner around `f` and disarms it afterwards.
+- `MPIMeasurementProtocol`, `MPSMeasurementProtocol`, `ContinousMeasurementProtocol`,
+  `MechanicalMPIMeasurementProtocol`, `RobotMPIMeasurementProtocol`, `MPIForceProtocol` and
+  `MultiSequenceSystemMatrixProtocol` measure through the controller and no longer switch
+  devices themselves. A cancel request during a measurement ends the protocol after the trigger
+  window; the sequence runs to its end.
+- breaking: `asyncProducer(channel, protocol, sequence)` is removed (use `withArmedScanner` and
+  `runSequence`), and the protocol function `asyncMeasurement` is now `setupMeasurement`; it
+  sets up the DAQ and the buffer chain without starting the measurement.
+- the counter trigger of a `RedPitayaDAQ` with `useCounterTrigger` is used only in the trigger
+  windows of `MechanicalMPIMeasurementProtocol`; before, every protocol used it.
+- fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
 
 ### DAQ interface: trigger windows (breaking for DAQ implementations)
 - a DAQ now implements the hooks of a trigger window: `enterAcquisitionMode`,

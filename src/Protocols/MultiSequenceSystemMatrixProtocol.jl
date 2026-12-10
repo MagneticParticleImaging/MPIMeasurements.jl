@@ -302,10 +302,8 @@ function performMeasurements(protocol::MultiSequenceSystemMatrixProtocol)
     performMeasurement(protocol)
     if protocol.systemMeasState.currPos > length(protocol.allSequences)
       calib = protocol.systemMeasState
-      daq = getDAQ(protocol.scanner)
       wait(calib.consumer)
       wait(calib.producer)
-      stopTx(daq)
       finished = true
     end
   end
@@ -335,15 +333,15 @@ function performMeasurement(protocol::MultiSequenceSystemMatrixProtocol)
   daq = getDAQ(protocol.scanner)
 
   sequence = protocol.allSequences[index]
-  if protocol.params.controlTx
-    sequence = controlTx(protocol.txCont, sequence)
-  end
-  setup(daq, sequence)
+  measSequence = protocol.params.controlTx ? controlTx(protocol.txCont, sequence) : sequence
+  setup(daq, measSequence)
 
-  channel = Channel{channelType(daq)}(32)
-  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, protocol, sequence)
-  bind(channel, calib.producer)
-  calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID asyncConsumer(channel, protocol, index)
+  buffer = sequenceBuffer(protocol, index)
+  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID withArmedScanner(protocol, sequence) do
+    runSequence(buffer, protocol.scanner)
+  end
+  # Storing runs while the next sequence is prepared
+  calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID storeMeasurement(protocol, calib.producer, index)
   while !istaskdone(calib.producer)
     handleEvents(protocol)
     # Dont want to throw cancel here
@@ -354,9 +352,9 @@ function performMeasurement(protocol::MultiSequenceSystemMatrixProtocol)
   calib.currPos += 1
 end
 
-function asyncConsumer(channel::Channel, protocol::MultiSequenceSystemMatrixProtocol, index)
+# Buffer chain of the measurement `index` into the signals of the system matrix
+function sequenceBuffer(protocol::MultiSequenceSystemMatrixProtocol, index)
   calib = protocol.systemMeasState
-  @info "readData"
   daq = getDAQ(protocol.scanner)
   numFrames = acqNumFrames(protocol.allSequences[index])
   startIdx = calib.posToIdx[index]
@@ -378,9 +376,16 @@ function asyncConsumer(channel::Channel, protocol::MultiSequenceSystemMatrixProt
   #  push!(deviceBuffer, TxDAQControllerBuffer(1, view(calib.applied, :, :, :, startIdx:stopIdx), protocol.txCont))
   #end
 
-  sequenceBuffer = DeviceUpdateBuffer(AsyncBuffer(FrameSplitterBuffer(daq; meas = sinks), daq), deviceBuffer)
-  drain!(sequenceBuffer, channel)
+  return DeviceUpdateBuffer(AsyncBuffer(FrameSplitterBuffer(daq; meas = sinks), daq), deviceBuffer)
+end
 
+# Waits for the measurement `index` in `producer` and stores it
+function storeMeasurement(protocol::MultiSequenceSystemMatrixProtocol, producer::Task, index)
+  wait(producer)
+  calib = protocol.systemMeasState
+  numFrames = acqNumFrames(protocol.allSequences[index])
+  startIdx = calib.posToIdx[index]
+  stopIdx = startIdx + numFrames - 1
   calib.measIsBGFrame[startIdx:stopIdx] .= calib.measIsBGPos[index]
 
   calib.currentSignal = calib.signals[:, :, :, stopIdx:stopIdx]
