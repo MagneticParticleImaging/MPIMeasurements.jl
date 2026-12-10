@@ -10,6 +10,7 @@ abstract type Robot <: Device end
 struct RobotCoords{T<:Unitful.Length} <: DeviceCoords{T}
   data::Vector{T}
 end
+RobotCoords(data::AbstractVector{<:Unitful.Length}) = RobotCoords(Vector(data))
 
 function prepareRobotDict(dict::Dict)
   if haskey(dict, "coordinateSystem")

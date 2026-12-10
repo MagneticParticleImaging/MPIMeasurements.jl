@@ -56,6 +56,17 @@ function Base.show(io::IO, ex::DeviceException)
   end
 end
 
+"""
+    SequenceNotRunningError(device)
+
+Thrown by `currentSample` of a DAQ when no sequence is running, for example outside of a trigger
+window. Waits on the sample counter end with this error instead of waiting forever.
+"""
+struct SequenceNotRunningError <: AbstractDeviceException
+  device::Device
+end
+Base.showerror(io::IO, ex::SequenceNotRunningError) = print(io, "SequenceNotRunningError: the sequence of the DAQ `$(deviceID(ex.device))` is not running.")
+
 abstract type ProtocolException <: Exception end
 struct CancelException <: ProtocolException end
 struct IllegalStateException <: ProtocolException 

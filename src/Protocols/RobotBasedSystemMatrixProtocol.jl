@@ -113,7 +113,8 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
   if protocol.params.bgMeas == 0
     positions = cartGrid
   else
-    bgIdx = round.(Int64, range(1, stop=length(cartGrid)+protocol.params.bgMeas, length=protocol.params.bgMeas ) )
+    # A single background measurement comes first, several are spread from the first to the last position
+    bgIdx = protocol.params.bgMeas == 1 ? [1] : round.(Int64, range(1, stop=length(cartGrid)+protocol.params.bgMeas, length=protocol.params.bgMeas ) )
     robot = getRobot(protocol.scanner)
     # BreakpointGrid can't handle ScannerCoords directly
     # But positions are (supposed to) given in ScannerCoords 
@@ -121,8 +122,7 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
     bgPos = toScannerCoords(robot, bgRobotPos).data
     positions = BreakpointGridPositions(cartGrid, bgIdx, bgPos)
   end
-  protocol.params.positions = positions
-  measIsBGPos = isa(protocol.params.positions,BreakpointGridPositions) ? MPIFiles.getmask(protocol.params.positions) : zeros(Bool,length(protocol.params.positions))
+  measIsBGPos = isa(positions,BreakpointGridPositions) ? MPIFiles.getmask(positions) : zeros(Bool,length(positions))
   numBGPos = sum(measIsBGPos)
   numFGPos = length(measIsBGPos) - numBGPos
   numTotalFrames = numFGPos*protocol.params.fgFrames + protocol.params.bgFrames*numBGPos
@@ -140,7 +140,7 @@ function _init(protocol::RobotBasedSystemMatrixProtocol)
   protocol.systemMeasState.posToIdx = posToIdx
   protocol.systemMeasState.measIsBGFrame = measIsBGFrame
   protocol.systemMeasState.currPos = 1
-  protocol.systemMeasState.positions = protocol.params.positions # TODO remove redundancy
+  protocol.systemMeasState.positions = positions
 
   if !checkPositions(protocol)
     throw(IllegalStateException("Protocol has illegal positions"))
@@ -182,10 +182,10 @@ function checkPositions(protocol::RobotBasedSystemMatrixProtocol)
   if hasDependency(rob, AbstractCollisionModule)
     cms = dependencies(rob, AbstractCollisionModule)
     for cm in cms
-      valid &= all(checkCoords(cm, protocol.params.positions))
+      valid &= all(checkCoords(cm, protocol.systemMeasState.positions))
     end
   end
-  for pos in protocol.params.positions
+  for pos in protocol.systemMeasState.positions
     valid &= checkAxisRange(rob, toRobotCoords(rob, ScannerCoords(pos)))
   end
   return valid
@@ -269,7 +269,7 @@ function prepareDAQ(protocol::RobotBasedSystemMatrixProtocol)
       drivefield = zeros(ComplexF64, bufferShape[1], bufferShape[2], size(calib.signals, 3), size(calib.signals, 4))
       calib.drivefield = mmap!(protocol, "observedField.bin", drivefield)
       applied = zeros(ComplexF64, bufferShape[1], bufferShape[2], size(calib.signals, 3), size(calib.signals, 4))
-      calib.applied = mmap!(protocol, "appliedFiled.bin", applied)
+      calib.applied = mmap!(protocol, "appliedField.bin", applied)
     end
     sequence = protocol.contSequence
   end
@@ -311,7 +311,7 @@ function postMovement(protocol::RobotBasedSystemMatrixProtocol)
   end
 
   channel = Channel{channelType(daq)}(32)
-  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, daq, protocol.params.sequence)
+  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, daq)
   bind(channel, calib.producer)
   calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID asyncConsumer(channel, protocol, index)
   while !istaskdone(calib.producer)
@@ -348,18 +348,17 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
   stopIdx = startIdx + numFrames - 1
 
   # Prepare Buffer
-  deviceBuffer = StorageBuffer[]
+  deviceBuffer = DeviceBuffer[]
   if protocol.params.saveTemperatureData
     tempSensor = getTemperatureSensor(protocol.scanner)
     push!(deviceBuffer, TemperatureBuffer(view(calib.temperatures, :, startIdx:stopIdx), tempSensor))
   end
 
-  sinks = StorageBuffer[]
   buffer = FrameBuffer(1, view(calib.signals, :, :, :, startIdx:stopIdx))
   if acqNumFrameAverages(protocol.params.sequence) > 1
     buffer = AverageBuffer(buffer, protocol.params.sequence)
   end
-  push!(sinks, buffer)
+  refBuffers = StorageBuffer[]
 
   sequence = protocol.params.sequence
   if protocol.params.controlTx
@@ -370,12 +369,12 @@ function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtoco
       dfBuffer = AverageBuffer(dfBuffer, rxNumSamplesPerPeriod(sequence), 2, acqNumPeriodsPerFrame(sequence), acqNumFrameAverages(sequence))
       #controlBuffer = AverageBuffer(controlBuffer, rxNumSamplesPerPeriod(sequence), 2, acqNumPeriodsPerFrame(sequence), acqNumFrameAverages(sequence))
     end
-    push!(sinks, dfBuffer)
+    push!(refBuffers, dfBuffer)
     #push!(deviceBuffer, controlBuffer)
   end
 
-  sequenceBuffer = AsyncBuffer(FrameSplitterBuffer(daq, sinks), daq)
-  asyncConsumer(channel, sequenceBuffer, deviceBuffer)
+  sequenceBuffer = DeviceUpdateBuffer(AsyncBuffer(FrameSplitterBuffer(daq; meas = StorageBuffer[buffer], ref = refBuffers), daq), deviceBuffer)
+  drain!(sequenceBuffer, channel)
 
   calib.measIsBGFrame[ startIdx:stopIdx ] .= calib.measIsBGPos[index]
 
@@ -418,8 +417,10 @@ function store(protocol::RobotBasedSystemMatrixProtocol, index)
   end
 
   Mmap.sync!(sysObj.signals)
-  Mmap.sync!(sysObj.drivefield)
-  Mmap.sync!(sysObj.applied)
+  # Without `controlTx` the drive field arrays are empty and not memory-mapped;
+  # `Mmap.sync!` on an unmapped array can block on Windows.
+  isempty(sysObj.drivefield) || Mmap.sync!(sysObj.drivefield)
+  isempty(sysObj.applied) || Mmap.sync!(sysObj.applied)
   return
 end
 

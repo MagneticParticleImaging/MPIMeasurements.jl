@@ -31,7 +31,7 @@ export driveSteps
 @mustimplement driveSteps(motor::StepperMotor, numSteps::Integer, direction_::MotorDirection=MOTOR_FORWARD)
 
 export stop
-@mustimplement stop(motor::Motor, delay::typeof(1.0u"s") = 0u"s")
+@mustimplement stop(motor::Motor, delay::typeof(1.0u"s") = 0.0u"s")
 
 export progress
 @mustimplement progress(motor::StepperMotor)

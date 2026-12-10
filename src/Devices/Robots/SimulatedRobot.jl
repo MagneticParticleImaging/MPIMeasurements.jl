@@ -6,6 +6,8 @@ Base.@kwdef struct SimulatedRobotParams <: DeviceParams
   namedPositions::Dict{String, Vector{typeof(1.0u"mm")}} = Dict("origin" => [0,0,0]u"mm")
   movementOrder::String = "default"
   coordinateSystem::ScannerCoordinateSystem = ScannerCoordinateSystem(3)
+  "Time that the setup and the reference drive take."
+  waitTime::typeof(1.0u"s") = 0.5u"s"
 end
 
 SimulatedRobotParams(dict::Dict) = params_from_dict(SimulatedRobotParams, prepareRobotDict(dict))
@@ -61,13 +63,13 @@ end
 function _setup(rob::SimulatedRobot)
   @debug "SimulatedRobot setup"
   rob.connected = true
-  sleep(0.5)
+  sleep(ustrip(u"s", rob.params.waitTime))
   @debug "SimulatedRobot: Finished setup"
 end
 
 function _doReferenceDrive(rob::SimulatedRobot)
   @debug "SimulatedRobot: Doing reference drive"
-  sleep(0.5)
+  sleep(ustrip(u"s", rob.params.waitTime))
   @debug "SimulatedRobot: Reference drive complete"
   rob.referenced = true
 end

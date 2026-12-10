@@ -23,6 +23,9 @@ mechanicalMovementType(::Type{<:StepwiseMechanicalTranslationChannel}) = Transla
 function createFieldChannel(channelID::AbstractString, channelType::Type{StepwiseMechanicalTranslationChannel}, channelDict::Dict{String, Any})
   speed = float.(uconvert.(u"m/s", uparse.(channelDict["speed"])))
   positions = uparse.(channelDict["positions"])
+  if speed isa AbstractVector && length(speed) != length(positions) - 1
+    throw(SequenceConfigurationError("The speed of channel $channelID must be a single value or a vector with one entry per step ($(length(positions) - 1)), but it has $(length(speed)) entries."))
+  end
 
   splattingDict = Dict{Symbol, Any}()
 

@@ -50,9 +50,6 @@ deviceType = "DummySurveillanceUnit"
 deviceType = "RedPitayaDAQ"
 dependencies = []
 ips = ["192.168.2.22"]
-calibFFCurrentToVolt = [0.08547008547008547,0.08547008547008547]
-#calibIntToVolt = [0.00012957305, 0.015548877, 0.00012957305, 0.015548877, 0.00012957305, 0.015548877, 0.00012957305, 0.015548877, 0.00012957305, 0.015548877, 0.00012957305, 0.015548877]
-passPDMToFastDAC = [false, false]
 #triggerMode = "INTERNAL"
 
 [Devices.rp_cluster.chanx]
@@ -60,8 +57,7 @@ type = "tx"
 channel = 1
 limitPeak = "1V"
 calibration = "0.005V/mT"
-feedback.channelID = "feedback_main"
-feedback.calibration = "10mT/V"
+feedbackChannelID = "feedback_main"
 
 [Devices.rp_cluster.rx_main]
 type = "rx"
@@ -72,6 +68,7 @@ limitPeak = "1V"
 type = "rx"
 channel = 2
 limitPeak = "1V"
+transferFunction = "0.1V/mT"
 
 [Devices.dummy_temp1]
 deviceType = "DummyTemperatureSensor"

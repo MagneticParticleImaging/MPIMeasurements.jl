@@ -1,52 +1,33 @@
-using InteractiveUtils: subtypes
+@testitem "Robot" begin
+  using Unitful
+  using InteractiveUtils: subtypes
 
-@testset "Robot" begin
-  @testset "test $rob_type interface" for rob_type in subtypes(Robot)
-    par_type = eval(Symbol(string(rob_type)*"Params"))
-    params = par_type()
-    rob = rob_type(deviceID="test", params=params, dependencies=Dict{String, Union{Device, Missing}}())
+  @testset "Robot" begin
+    # Constructing a robot does not connect to it
+    robots = [BrukerRobot => BrukerRobotParams(), DummyRobot => DummyRobotParams(), IgusRobot => IgusRobotParams(),
+              IselRobot => IselRobotPortParams(serial_port = "unused", baudrate = 19200), SimulatedRobot => SimulatedRobotParams(),
+              StepcraftRobot => StepcraftRobotParams(invertRefAxes = [false, false, false])]
+    @test issetequal(first.(robots), subtypes(Robot))
 
-    degrees = dof(rob)
-    @test degrees isa Int
+    @testset "test $rob_type interface" for (rob_type, params) in robots
+      rob = rob_type(deviceID="test", params=params, dependencies=Dict{String, Union{Device, Missing}}())
 
-    axes = axisRange(rob)
-    @test axes isa Vector{<:Vector{<:Unitful.Length}}
-    @test length(axes) == degrees
-    @test length(axes[1]) == 2
-    for i in 1:degrees
-      @test axes[i][1]<=axes[i][2]
-    end
+      degrees = dof(rob)
+      @test degrees isa Int
 
-    def_vel = defaultVelocity(rob)
-    @test def_vel isa Union{Vector{<:Unitful.Velocity},Nothing}
-    if def_vel !== nothing
-      @test length(def_vel) == degrees
-    end
-  end
+      axes = axisRange(rob)
+      @test axes isa Vector{<:Vector{<:Unitful.Length}}
+      @test length(axes) == degrees
+      @test length(axes[1]) == 2
+      for i in 1:degrees
+        @test axes[i][1]<=axes[i][2]
+      end
 
-  @testset "DummyRobot" begin
-    include("DummyRobotTests.jl")
-  end
-
-  @testset "SimulatedRobot" begin
-    include("SimulatedRobotTests.jl")
-  end
-
-  if "igus" in ARGS
-    @testset "IgusRobot" begin
-    include("IgusRobotTests.jl")
-    end
-  end
-
-  if "isel" in ARGS
-    @testset "IselRobot" begin
-    include("IselRobotTests.jl")
-    end
-  end
-
-  if "brukerrobot" in ARGS
-    @testset "BrukerRobot" begin
-    include("BrukerRobotTests.jl")
+      def_vel = defaultVelocity(rob)
+      @test def_vel isa Union{Vector{<:Unitful.Velocity},Nothing}
+      if def_vel !== nothing
+        @test length(def_vel) == degrees
+      end
     end
   end
 end

@@ -68,7 +68,7 @@ function toDict!(dict, channel::TxChannel)
   for field in [x for x in fieldnames((typeof(channel))) if x != :id]
     dict[String(field)] = toDictValue(getproperty(channel, field))
   end
-  dict["type"] = string(typeof(channel))
+  dict["type"] = string(nameof(typeof(channel)))
   return dict
 end
 

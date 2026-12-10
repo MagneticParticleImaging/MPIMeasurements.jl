@@ -5,6 +5,17 @@ export  Protocol, ProtocolParams, name, description, scanner, params,
         ExceptionEvent, IllegaleStateEvent, DatasetStoreStorageRequestEvent, FileStorageRequestEvent, StorageSuccessEvent, StorageRequestEvent,
         OperationSuccessfulEvent, OperationUnsuccessfulEvent, OperationNotSupportedEvent, MultipleChoiceEvent, ChoiceAnswerEvent
 
+"""
+Abstract type for all protocols
+
+Every protocol has to implement its own protocol struct which identifies it.
+A concrete implementation should contain e.g. the handle to the datastore
+or internal variables.
+The protocol struct must at least have the fields `name`, `description`,
+`scanner` and `params` and all other fields should have default values.
+"""
+abstract type Protocol end
+
 abstract type ProtocolParams end
 
 export ProtocolState, PS_UNDEFINED, PS_INIT, PS_RUNNING, PS_PAUSED, PS_FINISHED, PS_FAILED, PS_STOPPED
@@ -30,6 +41,8 @@ biChannel(protocol::Protocol) = protocol.biChannel
 
 "General constructor for all concrete subtypes of Protocol."
 function Protocol(protocolDict::Dict{String, Any}, scanner::MPIScanner)
+  # The keys are removed while they are read, also by the parameter constructors
+  protocolDict = deepcopy(protocolDict)
   if haskey(protocolDict, "name")
     name = pop!(protocolDict, "name")
   else 
@@ -57,9 +70,10 @@ function Protocol(protocolDict::Dict{String, Any}, scanner::MPIScanner)
     throw(ProtocolConfigurationError("There is no protocol type given in the configuration."))
   end 
 
+  ProtocolImpl = getConcreteType(Protocol, protocolType)
+  isnothing(ProtocolImpl) && throw(ProtocolConfigurationError("The protocol type `$protocolType` is unknown."))
   paramsType = getConcreteType(ProtocolParams, protocolType*"Params")
   params = paramsType(protocolDict, scanner)
-  ProtocolImpl = getConcreteType(Protocol, protocolType)
 
   return ProtocolImpl(name=name, description=description, scanner=scanner, params=params)
 end
@@ -80,7 +94,7 @@ function Protocol(protocolName::AbstractString, scanner::MPIScanner)
 end
 
 function toDict!(dict, protocol::Protocol)
-  dict["type"] = string(typeof(protocol))
+  dict["type"] = string(nameof(typeof(protocol)))
   dict["description"] = description(protocol)
   dict["targetScanner"] = name(scanner(protocol))
   toDict!(dict, params(protocol))
@@ -156,6 +170,15 @@ function execute(protocol::Protocol, threadID::Integer = 1)
     @warn "Protocol cannot be executed again as it is still running."
     return nothing
   end
+end
+
+"""
+    $(SIGNATURES)
+
+Execute `protocol` on the thread configured for protocols in the scanner's configuration.
+"""
+function execute(scanner::MPIScanner, protocol::Protocol)
+  return execute(protocol, scanner.generalParams.protocolThreadID)
 end
 
 function executionTask(protocol::Protocol)
@@ -310,6 +333,24 @@ function handleEvents(protocol::Protocol)
     @debug "Protocol event handler received event of type $(typeof(event)) and is now dispatching it."
     handleEvent(protocol, event)
   end
+end
+
+"""
+    waitForFinishAcknowledgement(protocol::Protocol)
+
+Notify the user that `protocol` is finished and handle events until the user acknowledges it.
+Throws a `CancelException` if the protocol is cancelled before. Expects the protocol to have the
+fields `finishAcknowledged` and `cancelled`, set by its handlers of `FinishedAckEvent` and
+`CancelEvent`.
+"""
+function waitForFinishAcknowledgement(protocol::Protocol)
+  put!(protocol.biChannel, FinishedNotificationEvent())
+  while !protocol.finishAcknowledged
+    handleEvents(protocol)
+    protocol.cancelled && throw(CancelException())
+    sleep(0.01)
+  end
+  return nothing
 end
 
 # Traits

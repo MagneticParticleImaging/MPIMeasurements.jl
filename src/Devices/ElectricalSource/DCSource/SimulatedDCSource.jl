@@ -6,20 +6,18 @@ end
 SimulatedDCSourceParams(dict::Dict) = params_from_dict(SimulatedDCSourceParams, dict)
 
 Base.@kwdef mutable struct SimulatedDCSource <: DCSource
-  "Unique device ID for this device as defined in the configuration."
-  deviceID::String
-  "Parameter struct for this devices read from the configuration."
-  params::SimulatedDCSourceParams
-  "Flag if the device is optional."
-	optional::Bool = false
-  "Flag if the device is present."
-  present::Bool = false
-  "Vector of dependencies for this device."
-  dependencies::Dict{String, Union{Device, Missing}}
+  @add_device_fields SimulatedDCSourceParams
+
+  enabled::Bool = false
+  voltage::typeof(1.0u"V") = 0.0u"V"
 end
 
 init(sensor::SimulatedDCSource) = sensor.present = true
 neededDependencies(::SimulatedDCSource) = []
 optionalDependencies(::SimulatedDCSource) = []
 Base.close(sensor::SimulatedDCSource) = nothing
+
+enable(source::SimulatedDCSource) = source.enabled = true
+disable(source::SimulatedDCSource) = source.enabled = false
+output(source::SimulatedDCSource, value::typeof(1.0u"V")) = source.voltage = value
 
