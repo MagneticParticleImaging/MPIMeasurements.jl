@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Scanner controller
+- every `MPIScanner` has a controller (`ScannerController`) that runs a state machine
+  (`ScannerState`, `SC_UNKNOWN` … `SC_FAULT`) and switches the devices of each transition. The
+  scanner delegates `state`, `errorId`, `startup`, `highPowerOn`, `highPowerOff`,
+  `configure(scanner, sequence)`, `isConfigured`, `activeConfig`, `prepare`, `unprepare`,
+  `arm`, `disarm`, `startAcquisition`, `finishAcquisition`, `acknowledgeFault` and
+  `waitForState` to it. `atLeast(state, target)` compares states.
+- the controller comes from the new section `[Controller]` of `Scanner.toml` (key `type`).
+  Without the section, the scanner uses a `VirtualScannerController`, which switches the
+  surveillance unit, the amplifiers of the configured measurement (`MeasurementConfig`) and the
+  software trigger of the DAQ itself. Its parameters are `highPowerOnAtStartup` (default
+  `true`: the scanner starts in `SC_SYSTEM_ON`) and `timeoutMargin` (in s, default 10).
+- `arm` disables the robots before it switches on the power, `disarm` enables them again;
+  `disarm` switches off every device even if one fails and then throws the first error. The
+  temperature control is off during a trigger window and stays off after an aborted one.
+- devices can use the controller by adding a method to `attachController!(device, controller)`.
+- the scanner refuses a DAQ whose trigger source (`triggerSource`) differs from the one its
+  controller expects (`:internal` for the `VirtualScannerController`).
+- the protocols do not use the controller yet; they switch the devices as before.
+
 ### DAQ interface: trigger windows (breaking for DAQ implementations)
 - a DAQ now implements the hooks of a trigger window: `enterAcquisitionMode`,
   `softwareTrigger!`, `enterConfigurationMode`, `interruptProducer` and `sampleRate`.

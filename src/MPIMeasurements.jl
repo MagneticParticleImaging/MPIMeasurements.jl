@@ -61,12 +61,15 @@ addConfigurationPath(path) = !(path in scannerConfigurationPath) ? pushfirst!(sc
 include("Utils/Mustimplement.jl")
 include("Sequences/Sequence.jl")
 include("Devices/Device.jl")
+include("Controller/ScannerState.jl")
 include("Scanner.jl")
 include("Utils/Utils.jl")
 
 include("Protocols/Storage/MDF.jl") # Defines stuff needed in devices
 include("Protocols/Storage/MeasurementState.jl")
 include("Devices/Devices.jl")
+include("Controller/ScannerController.jl")
+include("Controller/VirtualScannerController.jl")
 include("Protocols/Protocol.jl")
 include("Protocols/Storage/ChainableBuffer.jl")
 include("Protocols/Storage/ProducerConsumer.jl") # Depends on MPIScanner and Protocols

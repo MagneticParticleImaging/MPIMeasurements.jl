@@ -54,7 +54,8 @@ The device types are referenced by strings matching their device struct name.
 All device structs are supplied with the device ID and the corresponding
 device configuration struct.
 """
-function initiateDevices(configDir::AbstractString, devicesParams::Dict{String, Any}; robust = false, order::Vector{String} = get(devicesParams, "initializationOrder", String[]))
+function initiateDevices(configDir::AbstractString, devicesParams::Dict{String, Any}; robust = false, order::Vector{String} = get(devicesParams, "initializationOrder", String[]),
+    controller::Union{ScannerController, Nothing} = nothing)
   devices = Dict{String, Device}()
 
   # Get implementations for all devices in the specified order
@@ -71,7 +72,7 @@ function initiateDevices(configDir::AbstractString, devicesParams::Dict{String, 
 
     if !isnothing(params)
       dependencies = filter(kv -> in(kv[1], get(params, "dependencies", String[])), devices)
-      device = Device(deviceID, params; dependencies = dependencies, robust = robust, configFile = configFile)
+      device = Device(deviceID, params; dependencies = dependencies, robust = robust, configFile = configFile, controller)
  
       if isnothing(device) || (!isOptional(device) && !isPresent(device))
         @error "The device with ID `$deviceID` should be present but isn't."
@@ -88,7 +89,8 @@ function initiateDevices(configDir::AbstractString, devicesParams::Dict{String, 
   return devices
 end
 
-function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies::Dict{String, Device}, robust::Bool = false, configFile = nothing)
+function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies::Dict{String, Device}, robust::Bool = false, configFile = nothing,
+    controller::Union{ScannerController, Nothing} = nothing)
   device = nothing
   params = copy(deviceParams)
 
@@ -119,6 +121,8 @@ function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies:
     # Construct device
     device = DeviceImpl(deviceID=deviceID, params=paramsInst, dependencies=dependencies_, configFile = configFile) # All other fields must have default values!
     
+    isnothing(controller) || attachController!(device, controller)
+
     # Initialize device
     checkDependencies(device)
     init(device)
@@ -231,13 +235,15 @@ mutable struct MPIScanner
   configFile::String
   "General parameters of the scanner like its bore size or gradient."
   generalParams::MPIScannerGeneral
+  "Controller that runs the state machine of the scanner, from the section `[Controller]`."
+  controller::ScannerController
   "Device instances instantiated by the scanner from its configuration."
   devices::Dict{AbstractString, Device}
 
   """
     $(SIGNATURES)
 
-  Initialize a scanner by its name.
+  Initialize a scanner by its name. The controller starts up before the devices are created.
   """
   function MPIScanner(name::AbstractString; robust=false)
     # Search for scanner configurations of the given name in all known configuration directories
@@ -248,11 +254,19 @@ mutable struct MPIScanner
     @info "Instantiating scanner `$name` from configuration file at `$(joinpath(configDir, "Scanner.toml"))`."
     generalParams = params_from_dict(MPIScannerGeneral, params["General"])
     @assert generalParams.name == name "The folder name and the scanner name in the configuration do not match."
-    devices = initiateDevices(configDir, params["Devices"], robust = robust)
-
-    scanner = new(name, joinpath(configDir, "Scanner.toml"), generalParams, devices)
-
-    return scanner
+    controller = createController(params)
+    devices = nothing
+    try
+      startup(controller)
+      devices = initiateDevices(configDir, params["Devices"]; robust, controller)
+      scanner = new(name, joinpath(configDir, "Scanner.toml"), generalParams, controller, devices)
+      attachScanner!(controller, scanner)
+      return scanner
+    catch
+      isnothing(devices) || foreach(close, values(devices))
+      close(controller)
+      rethrow()
+    end
   end
 end
 
@@ -282,12 +296,13 @@ end
 """
     $(SIGNATURES)
 
-Close the devices when closing the scanner.
+Close the devices and then the controller when closing the scanner.
 """
 function Base.close(scanner::MPIScanner)
   for device in getDevices(scanner, Device)
     close(device)
   end
+  close(scanner.controller)
 end
 
 "Name of the scanner"
@@ -432,11 +447,12 @@ function init(scanner::MPIScanner, deviceIDs::Vector{String} = getDeviceIDs(scan
   
   getDevices(close, scanner, order)
 
-  deviceDict = initiateDevices(configDir(scanner), params; kwargs..., order = order)
+  deviceDict = initiateDevices(configDir(scanner), params; kwargs..., order = order, controller = scanner.controller)
 
   for (id, device) in deviceDict
     scanner.devices[id] = device
   end
+  attachScanner!(scanner.controller, scanner)
 
   return scanner
 end
