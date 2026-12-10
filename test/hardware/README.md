@@ -40,3 +40,33 @@ default window runs for about 3 s and the abort happens during the measurement.
 What to note: the logged values of `getTiming`, `sampleRate` and `windowDuration`, the times
 `rampTime` and `interruptTime`, the server states after the interrupt, the comparison of window 3
 with window 1, the chunk table of window 4, and any error or warning.
+
+## `RedPitayaProtocols.jl`
+
+Runs the protocols of a Red Pitaya scanner through the protocol event API, as a user interface
+does. Questions are answered with "Continue"; data is stored in a temporary dataset store.
+
+```
+julia -t 4 --project=<environment> test/hardware/RedPitayaProtocols.jl [scanner] [fgFrames]
+```
+
+Defaults: scanner `SimpleRedPitayaScanner`, 50 foreground frames (about 5 s with `1DSequence`).
+The scanner needs the protocols `MPIMeasurement`, `ContinousMeasurement` and
+`RobotBasedSystemMatrix`; Julia needs as many threads as the highest thread ID in the scanner
+configuration.
+
+1. **`MPIMeasurement`** with 10 background and `fgFrames` foreground frames and temperatures:
+   the stored file has all frames, 10 of them background frames, finite and not only zero values,
+   and one temperature per frame.
+2. **`MPIMeasurement` cancelled** halfway through the foreground measurement: the cancel is
+   acknowledged, the producer ends (`producerTime`), no sequence is running afterwards. Check on the
+   oscilloscope that the outputs stop. A warning reports a measurement that ended before the cancel.
+3. **`MPIMeasurement` after the cancel:** as 1; on the oscilloscope a normal sequence.
+4. **`ContinousMeasurement`:** at least three measurements, foreground data available, cancel.
+5. **`RobotBasedSystemMatrix`** with the simulated robot: all positions measured and stored. If
+   calibration data of an earlier run exists, the question to resume it is answered with no.
+6. **`MPIMeasurement`** once more after all protocols.
+
+After every protocol the script checks that the DAQ reports no running sequence. What to note:
+every warning and error, the stored sizes and `extrema`, `cancelTime` and `producerTime`, and what
+the oscilloscope shows in 2 and 3.
