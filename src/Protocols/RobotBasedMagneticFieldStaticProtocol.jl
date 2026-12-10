@@ -89,68 +89,25 @@ function duringMovement(protocol::RobotBasedMagneticFieldStaticProtocol, moving:
 end
 
 function postMovement(protocol::RobotBasedMagneticFieldStaticProtocol)
-  # Prepare
   index = protocol.currPos
   @info "Measurement" index length(protocol.params.positions)
-  daq = getDAQ(protocol.scanner)
-  su = getSurveillanceUnit(protocol.scanner)
-  tempControl = getTemperatureController(protocol.scanner)
-  amps = getDevices(protocol.scanner, Amplifier)
-  if !isempty(amps)
-    # Only enable amps that amplify a channel of the current sequence
-    channelIdx = id.(vcat(acyclicElectricalTxChannels(protocol.params.sequence), periodicElectricalTxChannels(protocol.params.sequence)))
-    amps = filter(amp -> in(channelId(amp), channelIdx), amps)
-  end
-  if !isnothing(su)
-    enableACPower(su)
-  end
-  if !isnothing(tempControl)
-    disableControl(tempControl)
-  end
-  @sync for amp in amps
-    @async turnOn(amp)
-  end
 
-  # Start measurement
-  producer = @tspawnat protocol.scanner.generalParams.producerThreadID performMeasurement(protocol)
+  # One trigger window per position; the field is measured within it
+  producer = @tspawnat protocol.scanner.generalParams.producerThreadID runSequence(() -> performMeasurement(protocol), protocol.scanner)
   while !istaskdone(producer)
     handleEvents(protocol)
     # Dont want to throw cancel here
     sleep(0.05)
   end
-
-  if Base.istaskfailed(producer)
-    currExceptions = current_exceptions(producer)
-    @error "Producer failed" exception = (currExceptions[end][:exception], stacktrace(currExceptions[end][:backtrace]))
-    for i in 1:length(currExceptions) - 1
-      stack = currExceptions[i]
-      @error stack[:exception] trace = stacktrace(stack[:backtrace])
-    end
-    ex = currExceptions[1][:exception]
-  end
+  wait(producer)
 
   # Increment measured positions
   protocol.currPos +=1
-  
-  # End measurement
-  timing = getTiming(daq)
-  @show timing 
-  endSequence(daq, timing.finish)
-  @sync for amp in amps
-    @async turnOff(amp)
-  end
-  if !isnothing(tempControl)
-    enableControl(tempControl)
-  end
-  if !isnothing(su)
-    disableACPower(su)
-  end
 end
 
 function performMeasurement(protocol::RobotBasedMagneticFieldStaticProtocol)
   daq = getDAQ(protocol.scanner)
   gaussmeter = getGaussMeter(scanner(protocol))
-  startTx(daq)
   waitForMeasurement(daq)
 
   field_ = getXYZValues(gaussmeter)

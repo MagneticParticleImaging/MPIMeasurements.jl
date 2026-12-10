@@ -29,14 +29,21 @@
   `MultiSequenceSystemMatrixProtocol` measure through the controller and no longer switch
   devices themselves. A cancel request during a measurement ends the protocol after the trigger
   window; the sequence runs to its end.
-- breaking: `asyncProducer(channel, protocol, sequence)` is removed (use `withArmedScanner` and
-  `runSequence`), and the protocol function `asyncMeasurement` is now `setupMeasurement`; it
+- breaking: `asyncProducer` is removed (use `withArmedScanner` and `runSequence`), and the
+  protocol function `asyncMeasurement` is now `setupMeasurement`; it
   sets up the DAQ and the buffer chain without starting the measurement.
 - breaking: `controlTx` runs each control step as a trigger window of the scanner controller
   (`runSequence`) and no longer switches the surveillance unit, the temperature control or the
   amplifiers; the scanner must be armed around it (`withArmedScanner`). A `TxDAQController`
   gets the controller of its scanner through `attachController!`. The protocols control the
   fields after arming the scanner.
+- breaking: the robot-based protocols (`RobotBasedSystemMatrixProtocol`,
+  `RobotBasedMagneticFieldStaticProtocol`, `RobotBasedTDesignFieldProtocol`) arm the scanner
+  once for all positions and measure one trigger window per position. **The amplifiers stay on
+  during the whole measurement, also while the robot moves**; before, they were switched on and
+  off at every position. The scanner is disarmed for a pause and before the robot moves to its
+  park position. `RobotBasedMagneticFieldStaticProtocol` stops when the measurement at a
+  position fails; before, it logged the error and moved on.
 - the counter trigger of a `RedPitayaDAQ` with `useCounterTrigger` is used only in the trigger
   windows of `MechanicalMPIMeasurementProtocol`; before, every protocol used it.
 - fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
@@ -44,16 +51,14 @@
 ### DAQ interface: trigger windows (breaking for DAQ implementations)
 - a DAQ now implements the hooks of a trigger window: `enterAcquisitionMode`,
   `softwareTrigger!`, `enterConfigurationMode`, `interruptProducer` and `sampleRate`.
-  `triggerSource` (default `:internal`) is optional. `startTx` and `stopTx` are no longer
-  implemented per DAQ; they run these hooks.
+  `triggerSource` (default `:internal`) is optional. The scanner controller runs these hooks
+  (`runSequence`); `startTx`, `stopTx`, `endSequence` and `asyncProducer` are removed.
 - breaking: `startProducer` is renamed to `streamRxData!(channel, daq, numFrames)`; it no longer
-  starts Tx, has no `isControlStep` keyword and returns `nothing`. `asyncProducer` starts Tx,
-  returns the end sample of the sequence as before and stops Tx if the producer fails.
-- `endSequence`, `waitForMeasurement` and the new `waitForSequenceEnd` and `windowDuration`
-  work for every DAQ. The waits of the Red Pitaya (`endSequence`, `rampDown`) no longer keep a
-  CPU core busy.
+  starts Tx, has no `isControlStep` keyword and returns `nothing`.
+- `waitForMeasurement` and the new `waitForSequenceEnd` and `windowDuration` work for every DAQ.
+  The waits of the Red Pitaya (`waitForSequenceEnd`, `rampDown`) no longer keep a CPU core busy.
 - `RedPitayaDAQ`: `interruptProducer` closes the connections, which ends a blocking read; the
-  next `stopTx` or `setup` connects again. The new function `enableCounterTrigger!` requests
+  next `enterConfigurationMode` or `setup` connects again. The new function `enableCounterTrigger!` requests
   the counter trigger for the next trigger window.
 - `SimpleSimulatedDAQ`: the new parameter `rampTime` adds ramps to its sequence, `rampDown`
   waits for the ramp, and the fields `failAtFrame` and `responding` simulate communication
@@ -74,8 +79,7 @@
   measurement and reference data with units. `RedPitayaDAQ.readData` works again and throws if
   data was lost.
 - breaking: a DAQ implements `numFramesToRead(daq)`, the number of frames of the sequence of the
-  last `setup`. `asyncProducer(channel, daq)` reads this many frames and no longer takes a
-  sequence.
+  last `setup`. `streamRxData!` reads this many frames.
 - `streamRxData!`, `channelType` and `AsyncBuffer` have defaults: the default producer reads
   the frames with `readData` in chunks of about 0.1 s. A new DAQ only needs to implement them if
   this is too slow.
@@ -195,7 +199,7 @@ TxDAQController and DAQ:
 - `setTxParams(::RedPitayaDAQ, offsets, amplitudes, phases, awg=nothing)` takes the channel offsets as first argument after the DAQ; the offsets are set together with amplitudes and phases in `prepareTx` instead of in `setupTx`
 - removed the `DummyDAQ`; use the `SimpleSimulatedDAQ` (see `config/SimpleSimulatedScanner`) for a DAQ without hardware
 - `setTxParamsAmplitudes`, `setTxParamsPhases` and `setTxParamsFrequencies` of the `RedPitayaDAQ` take a `ScpiBatch` as second argument and only add commands to it; they no longer send on their own and do not check voltage limits
-- custom DAQ types must implement `getTiming(daq)`, `currentSample(daq)` (samples since `startTx`) and `rampDown(daq)` (ramp down early and return the reached sample), which the field and force protocols use instead of Red Pitaya commands; the interface declares `retrieveMeasAndRef!(frames, daq)` as called by the measurement buffers, and the `AsyncBuffer` of a DAQ must implement `sinks!`
+- custom DAQ types must implement `getTiming(daq)`, `currentSample(daq)` (samples since the trigger) and `rampDown(daq)` (ramp down early and return the reached sample), which the field and force protocols use instead of Red Pitaya commands; the interface declares `retrieveMeasAndRef!(frames, daq)` as called by the measurement buffers, and the `AsyncBuffer` of a DAQ must implement `sinks!`
 - the `MPSMeasurementProtocol` requires a `RedPitayaDAQ`; `init` throws an error on scanners without one
 
 Other:

@@ -42,8 +42,7 @@ window runs these steps:
 | stop | [`MPIMeasurements.softwareTrigger!`](@ref)`(daq, false)` | hard stop of the outputs |
 | return | [`MPIMeasurements.enterConfigurationMode`](@ref) | back to the configuration mode |
 
-`startTx`, `stopTx`, `endSequence` and `asyncProducer` run these steps for every DAQ; a new DAQ
-only implements the hooks.
+The scanner controller runs these steps (`runSequence`); a new DAQ only implements the hooks.
 
 A trigger window can end early, for example when the user cancels the measurement. Then the
 framework calls [`MPIMeasurements.rampDown`](@ref) to ramp the fields down, stops a producer

@@ -183,11 +183,5 @@ end
     :softwareTriggerOff, :enterConfigurationMode]
   daq.blockProducer = false
 
-  # Without a running sequence the default `startTx` and `stopTx` run the same hooks
-  empty!(daq.calls)
-  startTx(daq)
-  stopTx(daq)
-  @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :softwareTriggerOff, :enterConfigurationMode]
-
   close(scanner)
 end

@@ -96,115 +96,66 @@ function preMovement(protocol::RobotBasedTDesignFieldProtocol)
 end
 
 function duringMovement(protocol::RobotBasedTDesignFieldProtocol, moving::Task)
-  wait(protocol.finalizer)
+  enterPause(protocol)
   daq = getDAQ(protocol.scanner)
   # Prepare Sequence
   setup(daq, protocol.params.sequence)
 end
 
+# Measures the field in the trigger window of the position and returns once it is measured; the
+# end of the window (ramp) and storing run in `protocol.finalizer` while the robot moves
 function postMovement(protocol::RobotBasedTDesignFieldProtocol)
-  # Prepare
   index = protocol.currPos
   @info "Measurement" index length(protocol.positions)
-  
-  # Start measurement
-  producer = @tspawnat protocol.scanner.generalParams.producerThreadID performMeasurement(protocol)
-  while !istaskdone(producer)
+  gaussmeter = getGaussMeter(scanner(protocol))
+
+  measured = Threads.Atomic{Bool}(false)
+  protocol.finalizer = @tspawnat protocol.scanner.generalParams.producerThreadID begin
+    field = runSequence(protocol.scanner) do
+      result = measureField(protocol, gaussmeter)
+      measured[] = true
+      result
+    end
+    storeField(protocol, gaussmeter, field, index)
+  end
+  while !measured[] && !istaskdone(protocol.finalizer)
     handleEvents(protocol)
     # Dont want to throw cancel here
     sleep(0.05)
   end
-
-  if Base.istaskfailed(producer)
-    currExceptions = current_exceptions(producer)
-    @error "Measurement failed" exception = (currExceptions[end][:exception], stacktrace(currExceptions[end][:backtrace]))
-    for i in 1:length(currExceptions) - 1
-      stack = currExceptions[i]
-      @error stack[:exception] trace = stacktrace(stack[:backtrace])
-    end
-    ex = currExceptions[1][:exception]
-    throw(ex)
-  end
+  istaskfailed(protocol.finalizer) && wait(protocol.finalizer)
 
   # Increment measured positions
   protocol.currPos +=1
 end
 
-function startMeasurement(protocol::RobotBasedTDesignFieldProtocol)
+# Waits for the trigger window and the storing of the last position
+function enterPause(protocol::RobotBasedTDesignFieldProtocol)
+  isnothing(protocol.finalizer) || wait(protocol.finalizer)
+end
+
+afterMovements(protocol::RobotBasedTDesignFieldProtocol) = enterPause(protocol)
+
+function measureField(protocol::RobotBasedTDesignFieldProtocol, gaussmeter::GaussMeter)
   daq = getDAQ(protocol.scanner)
-  su = getSurveillanceUnit(protocol.scanner)
-  tempControl = getTemperatureController(protocol.scanner)
-  amps = getDevices(protocol.scanner, Amplifier)
-  if !isempty(amps)
-    # Only enable amps that amplify a channel of the current sequence
-    channelIdx = id.(vcat(acyclicElectricalTxChannels(protocol.params.sequence), periodicElectricalTxChannels(protocol.params.sequence)))
-    amps = filter(amp -> in(channelId(amp), channelIdx), amps)
-  end
-  if !isnothing(su)
-    enableACPower(su)
-  end
-  if !isnothing(tempControl)
-    disableControl(tempControl)
-  end
-  @sync for amp in amps
-    @async turnOn(amp)
-  end
-  startTx(daq)
   waitForMeasurement(daq)
-end
-
-function stopMeasurement(protocol::RobotBasedTDesignFieldProtocol)
-  daq = getDAQ(protocol.scanner)
-  su = getSurveillanceUnit(protocol.scanner)
-  tempControl = getTemperatureController(protocol.scanner)
-  amps = getDevices(protocol.scanner, Amplifier)
-  if !isempty(amps)
-    # Only enable amps that amplify a channel of the current sequence
-    channelIdx = id.(vcat(acyclicElectricalTxChannels(protocol.params.sequence), periodicElectricalTxChannels(protocol.params.sequence)))
-    amps = filter(amp -> in(channelId(amp), channelIdx), amps)
-  end
-  timing = getTiming(daq)
-  @show timing 
-  endSequence(daq, timing.finish)
-  @sync for amp in amps
-    @async turnOff(amp)
-  end
-  if !isnothing(tempControl)
-    enableControl(tempControl)
-  end
-  if !isnothing(su)
-    disableACPower(su)
-  end
-end
-
-function performMeasurement(protocol::RobotBasedTDesignFieldProtocol)
-  daq = getDAQ(protocol.scanner)
-  startMeasurement(protocol)
-  gaussmeter = getGaussMeter(scanner(protocol))
-  
   field = getXYZValues(protocol, gaussmeter)
   if !inMeasurement(daq)
     @warn "Magnetic field was measured too late"
   end
-  protocol.finalizer = @tspawnat protocol.scanner.generalParams.consumerThreadID finishMeasurement(protocol, gaussmeter, field, protocol.currPos)
+  return field
 end
 
 getXYZValues(::RobotBasedTDesignFieldProtocol, gauss::GaussMeter) = getXYZValues(gauss)
-function finishMeasurement(protocol::RobotBasedTDesignFieldProtocol, ::GaussMeter, field, index::Int64)
+function storeField(protocol::RobotBasedTDesignFieldProtocol, ::GaussMeter, field, index::Int64)
   protocol.measurement[:, protocol.indices[index]] = ustrip.(u"T", field)
-  stopMeasurement(protocol)
 end
 
 getXYZValues(::RobotBasedTDesignFieldProtocol, gauss::LakeShore460GaussMeter) = getAllFields(gauss)
-function finishMeasurement(protocol::RobotBasedTDesignFieldProtocol, gauss::LakeShore460GaussMeter, field, index::Int64)
-  @sync begin
-    @async begin 
-      multipliers = getAllMultipliers(gauss, LiveMultiplier())
-      field = gauss.params.coordinateTransformation*(field.*multipliers)*Unitful.T
-      protocol.measurement[:, protocol.indices[index]] = ustrip.(u"T", field)
-    end
-    @async stopMeasurement(protocol)
-  end
+function storeField(protocol::RobotBasedTDesignFieldProtocol, gauss::LakeShore460GaussMeter, field, index::Int64)
+  multipliers = getAllMultipliers(gauss, LiveMultiplier())
+  field = gauss.params.coordinateTransformation*(field.*multipliers)*Unitful.T
+  protocol.measurement[:, protocol.indices[index]] = ustrip.(u"T", field)
 end
 
 function pause(protocol::RobotBasedTDesignFieldProtocol)

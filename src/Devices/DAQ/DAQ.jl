@@ -1,7 +1,7 @@
 import Base: setindex!, getindex
 
 export AbstractDAQ, DAQParams, SinkImpedance, SINK_FIFTY_OHM, SINK_HIGH, DAQTxChannelSettings, DAQChannelParams, DAQTxChannelParams, DAQRxChannelParams,
-       createDAQChannels, createDAQParams, startTx, stopTx, setTxParams, readData,
+       createDAQChannels, createDAQParams, setTxParams, readData,
        numRxChannelsTotal, numTxChannelsTotal, numRxChannelsActive, numTxChannelsActive,
        currentPeriod, getDAQ, getDAQs,
        channelIdx, limitPeak, sinkImpedance, allowedWaveforms, isWaveformAllowed,
@@ -261,37 +261,6 @@ Return `:internal` if the DAQ runs its sequences on [`softwareTrigger!`](@ref), 
 it waits for a trigger signal from outside. The default is `:internal`.
 """
 triggerSource(daq::AbstractDAQ) = :internal
-
-"""
-    startTx(daq::AbstractDAQ; isControlStep = false)
-
-Start a trigger window: [`enterAcquisitionMode`](@ref), then set the software trigger. A DAQ with a
-counter trigger does not use it for a control step (`isControlStep = true`).
-"""
-function startTx(daq::AbstractDAQ; isControlStep = false)
-  enterAcquisitionMode(daq)
-  softwareTrigger!(daq, true)
-end
-
-"""
-    stopTx(daq::AbstractDAQ)
-
-End a trigger window: remove the software trigger, then [`enterConfigurationMode`](@ref).
-"""
-function stopTx(daq::AbstractDAQ)
-  softwareTrigger!(daq, false)
-  enterConfigurationMode(daq)
-end
-
-"""
-    endSequence(daq::AbstractDAQ, endSample)
-
-Wait until `currentSample(daq)` has reached `endSample`, then [`stopTx`](@ref).
-"""
-function endSequence(daq::AbstractDAQ, endSample)
-  waitForSample(daq, endSample)
-  stopTx(daq)
-end
 
 """
     getTiming(daq::AbstractDAQ)
@@ -614,23 +583,6 @@ Columns of the reference (feedback) channels in the frames that the buffer from
 """
 function rxChannelIndicesReference end
 @mustimplement rxChannelIndicesReference(daq::AbstractDAQ)
-
-# Starts Tx, writes the data of all frames of the sequence of the last `setup` to `channel` and
-# returns the sample position at which the sequence ends; stops Tx if producing fails
-function asyncProducer(channel::Channel, daq::AbstractDAQ; isControlStep=false)
-  startTx(daq; isControlStep)
-  try
-    streamRxData!(channel, daq, numFramesToRead(daq))
-  catch
-    try
-      stopTx(daq)
-    catch e
-      @error "Could not stop Tx after the producer failed" exception=(e, catch_backtrace())
-    end
-    rethrow()
-  end
-  return getTiming(daq).finish
-end
 
 include("RedPitayaDAQ.jl")
 include("SimpleSimulatedDAQ.jl")

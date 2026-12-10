@@ -46,36 +46,51 @@ function _execute(protocol::RobotBasedProtocol)
   @info "Protocol finished."
 end
 
+# The scanner stays armed over all positions: the amplifiers stay on while the robot moves.
+# It is disarmed before a pause and before the robot moves to its park position.
 function performMovements(protocol::RobotBasedProtocol)
   @info "Enter robot movement loop"
   finished = false
   robot = getRobot(protocol.scanner)
 
-  # TODO entering loop function
-  while true
-    handleEvents(protocol)
-    
-    if protocol.stopped
-      enterPause(protocol)
-      @info "Stop robot movement loop"
-      finished = false
-      break
-    end
+  withArmedScanner(protocol, protocol.params.sequence) do
+    try
+      while true
+        handleEvents(protocol)
 
-    pos = nextPosition(protocol)
-    if !isnothing(pos)
-      performMovement(protocol, robot, pos)
-    else
-      afterMovements(protocol)
-      enable(robot)
-      movePark(robot)
-      disable(robot)
-      finished = true
-      break
+        if protocol.stopped
+          enterPause(protocol)
+          @info "Stop robot movement loop"
+          finished = false
+          break
+        end
+
+        pos = nextPosition(protocol)
+        if !isnothing(pos)
+          performMovement(protocol, robot, pos)
+        else
+          afterMovements(protocol)
+          finished = true
+          break
+        end
+      end
+    catch
+      # Disarm only after the trigger window of the last position has ended
+      try
+        enterPause(protocol)
+      catch e
+        @error "Waiting for the last trigger window failed" exception = e
+      end
+      rethrow()
     end
-    
   end
-    @info "Exit robot movement loop"
+
+  if finished
+    enable(robot)
+    movePark(robot)
+    disable(robot)
+  end
+  @info "Exit robot movement loop"
   return finished
 end
 

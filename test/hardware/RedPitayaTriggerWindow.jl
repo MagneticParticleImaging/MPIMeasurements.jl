@@ -10,8 +10,9 @@
 # trigger at which the second window is aborted (default: half of the window duration).
 using MPIMeasurements
 using MPIMeasurements: setup, streamRxData!, interruptProducer, channelType, getTiming, currentSample,
-  sampleRate, windowDuration, rampDown, triggerSource, asyncProducer, endSequence, numFramesToRead,
-  readData, rxChannelIndicesMeasurement, rxChannelIndicesReference, AbstractDAQ
+  sampleRate, windowDuration, rampDown, triggerSource, numFramesToRead, readData,
+  rxChannelIndicesMeasurement, rxChannelIndicesReference, AbstractDAQ, enterAcquisitionMode,
+  enterConfigurationMode, softwareTrigger!, waitForSequenceEnd
 using Unitful
 
 const RPS = MPIMeasurements.RedPitayaDAQServer
@@ -34,11 +35,19 @@ function serverState(daq)
   end
 end
 
+# Start and end of a trigger window, as the scanner controller runs them
+startWindow(daq) = (enterAcquisitionMode(daq); softwareTrigger!(daq, true))
+stopWindow(daq) = (softwareTrigger!(daq, false); enterConfigurationMode(daq))
+
 function measure(daq, sequence, numFrames)
   setup(daq, sequence)
   channel = Channel{channelType(daq)}(Inf)
-  elapsed = @elapsed finish = asyncProducer(channel, daq)
-  endSequence(daq, finish)
+  elapsed = @elapsed begin
+    startWindow(daq)
+    streamRxData!(channel, daq, numFramesToRead(daq))
+    waitForSequenceEnd(daq)
+    stopWindow(daq)
+  end
   close(channel)
   chunks = collect(channel)
   numSamples = sum(chunk -> size(chunk.samples, 2), chunks; init = 0)
@@ -81,7 +90,7 @@ try
   println("\n=== 2. Window aborted after $abortAfter s ===")
   setup(daq, sequence)
   channel = Channel{channelType(daq)}(Inf)
-  startTx(daq)
+  startWindow(daq)
   producer = Threads.@spawn streamRxData!(channel, daq, numFrames)
   sleep(abortAfter)
   before = currentSample(daq)
@@ -117,8 +126,8 @@ try
   end
   println("  t = ", round(time() - interruptStart; digits = 2), " s: ", serverState(daq))
 
-  stopTx(daq) # reconnects the closed connections
-  @info "State after stopTx" serverState(daq)...
+  stopWindow(daq) # enterConfigurationMode reconnects the closed connections
+  @info "State after the end of the window" serverState(daq)...
   close(channel)
   @info "Data of the aborted window" numChunks = length(collect(channel))
 
@@ -145,7 +154,7 @@ try
   rows = NamedTuple[]
   readError = nothing
   t0 = time()
-  startTx(daq)
+  startWindow(daq)
   try
     for startFrame in 1:framesPerChunk:n
       k = min(framesPerChunk, n - startFrame + 1)
@@ -159,10 +168,9 @@ try
     readError = e
   end
   if isnothing(readError)
-    endSequence(daq, timing.finish)
-  else
-    stopTx(daq)
+    waitForSequenceEnd(daq)
   end
+  stopWindow(daq)
   println("chunk | start frame | call start / s | duration / s | lag / s")
   for (i, r) in enumerate(rows)
     (i <= 5 || i % 5 == 0 || i > length(rows) - 3) || continue

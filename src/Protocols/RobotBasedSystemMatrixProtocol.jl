@@ -220,19 +220,14 @@ function cleanup(protocol::RobotBasedSystemMatrixProtocol)
   rm(dir(protocol), force = true, recursive = true)
 end
 
+# Waits for the trigger window and the storing of the last position
 function enterPause(protocol::RobotBasedSystemMatrixProtocol)
   calib = protocol.systemMeasState
-  wait(calib.consumer)
-  wait(calib.producer)
+  isnothing(calib.consumer) || wait(calib.consumer)
+  isnothing(calib.producer) || wait(calib.producer)
 end
 
-function afterMovements(protocol::RobotBasedSystemMatrixProtocol)
-  calib = protocol.systemMeasState
-  daq = getDAQ(protocol.scanner)
-  wait(calib.consumer)
-  wait(calib.producer)
-  stopTx(daq)
-end
+afterMovements(protocol::RobotBasedSystemMatrixProtocol) = enterPause(protocol)
 
 function nextPosition(protocol::RobotBasedSystemMatrixProtocol)
   calib = protocol.systemMeasState
@@ -261,7 +256,7 @@ function prepareDAQ(protocol::RobotBasedSystemMatrixProtocol)
   sequence = protocol.params.sequence
   if protocol.params.controlTx 
     if isnothing(protocol.contSequence) || protocol.restored || (calib.currPos == 1)
-      protocol.contSequence = withArmedScanner(() -> controlTx(protocol.txCont, protocol.params.sequence), protocol, protocol.params.sequence)
+      protocol.contSequence = controlTx(protocol.txCont, protocol.params.sequence)
       protocol.restored = false
     end
     if isempty(protocol.systemMeasState.drivefield)
@@ -280,63 +275,32 @@ function prepareDAQ(protocol::RobotBasedSystemMatrixProtocol)
   setup(daq, sequence)
 end
 
+# Starts the trigger window of the position and returns once its data is read; the end of the
+# window (ramp) runs in `calib.producer` while the robot moves to the next position
 function postMovement(protocol::RobotBasedSystemMatrixProtocol)
-  # Prepare
   calib = protocol.systemMeasState
   index = calib.currPos
   @info "Measurement" index length(calib.positions)
   daq = getDAQ(protocol.scanner)
-  su = getSurveillanceUnit(protocol.scanner)
-  tempControl = getTemperatureController(protocol.scanner)
-  amps = getDevices(protocol.scanner, Amplifier)
-  if !isempty(amps)
-    # Only enable amps that amplify a channel of the current sequence
-    channelIdx = id.(vcat(acyclicElectricalTxChannels(protocol.params.sequence), periodicElectricalTxChannels(protocol.params.sequence)))
-    amps = filter(amp -> in(channelId(amp), channelIdx), amps)
-  end
-  if !isnothing(su)
-    enableACPower(su)
-  end
-  if tempControl != nothing
-    disableControl(tempControl)
-  end
-  @sync for amp in amps
-    @async turnOn(amp)
-  end
-
-  # Start measurement
-  sequence = protocol.params.sequence
-  if protocol.params.controlTx
-    sequence = protocol.contSequence.targetSequence
-  end
 
   channel = Channel{channelType(daq)}(32)
-  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID asyncProducer(channel, daq)
+  acquired = Threads.Atomic{Bool}(false)
+  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID runSequence(protocol.scanner) do
+    streamRxData!(channel, daq, numFramesToRead(daq))
+    close(channel) # storing starts while the window ends
+    acquired[] = true
+  end
   bind(channel, calib.producer)
   calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID asyncConsumer(channel, protocol, index)
-  while !istaskdone(calib.producer)
+  while !acquired[] && !istaskdone(calib.producer)
     handleEvents(protocol)
     # Dont want to throw cancel here
     sleep(0.05)
   end
+  istaskfailed(calib.producer) && wait(calib.producer)
 
   # Increment measured positions
   calib.currPos +=1
-  
-  # Start ending measurement
-  calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID begin
-    timing = getTiming(daq) 
-    endSequence(daq, timing.finish)
-    @sync for amp in amps
-      @async turnOff(amp)
-    end
-    if tempControl != nothing
-      enableControl(tempControl)
-    end
-    if !isnothing(su)
-      disableACPower(su)
-    end
-  end
 end
 
 function asyncConsumer(channel::Channel, protocol::RobotBasedSystemMatrixProtocol, index)

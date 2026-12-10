@@ -34,12 +34,16 @@ end
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     @test_throws "the sequence of the DAQ `my_daq_id` is not running" MPIMeasurements.currentSample(daq)
 
+    # One trigger window without a scanner controller
+    startWindow(daq) = (MPIMeasurements.enterAcquisitionMode(daq); MPIMeasurements.softwareTrigger!(daq, true))
+    stopWindow(daq) = (MPIMeasurements.softwareTrigger!(daq, false); MPIMeasurements.enterConfigurationMode(daq))
+
     @testset "Producer" begin
       @test MPIMeasurements.channelType(daq) == Array{Float32, 4}
       channel = Channel{MPIMeasurements.channelType(daq)}(32)
-      MPIMeasurements.startTx(daq)
+      startWindow(daq)
       @test isnothing(MPIMeasurements.streamRxData!(channel, daq, 6))
-      MPIMeasurements.stopTx(daq)
+      stopWindow(daq)
       close(channel)
       frames = collect(channel)
       # rx_main and feedback_main are the channels 1 and 2 of the DAQ
@@ -64,38 +68,40 @@ end
       @test size(data) == (625, 1, 2, 3)
       @test data[:, :, :, 3] ≈ (frames[5][:, 1:1, :, 1] + frames[6][:, 1:1, :, 1]) / 2
 
-      # The error of a closed channel reaches the caller, which stops Tx
+      # The error of a closed channel reaches the caller
       closedChannel = Channel{MPIMeasurements.channelType(daq)}(1)
       close(closedChannel)
-      MPIMeasurements.startTx(daq)
+      startWindow(daq)
       @test_throws InvalidStateException MPIMeasurements.streamRxData!(closedChannel, daq, 1)
-      MPIMeasurements.stopTx(daq)
+      stopWindow(daq)
 
       setDAQParams!(daq; frameDelay = 0.01u"s")
-      MPIMeasurements.startTx(daq)
+      startWindow(daq)
       @test (@elapsed MPIMeasurements.streamRxData!(Channel{MPIMeasurements.channelType(daq)}(32), daq, 6)) >= 0.06
-      MPIMeasurements.stopTx(daq)
+      stopWindow(daq)
       setDAQParams!(daq; frameDelay = 0.0u"s")
     end
 
     @testset "Timing" begin
       # Slowed down, the sequence takes 0.48 s
       setDAQParams!(daq; speedUp = 1e-3)
-      MPIMeasurements.startTx(daq)
+      startWindow(daq)
       MPIMeasurements.waitForMeasurement(daq)
       @test MPIMeasurements.inMeasurement(daq)
       @test 0 <= MPIMeasurements.rampDown(daq) < numSamples
-      MPIMeasurements.endSequence(daq, 100)
+      MPIMeasurements.waitForSample(daq, 100)
+      stopWindow(daq)
       @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
 
       setDAQParams!(daq; speedUp = 1.0)
-      MPIMeasurements.startTx(daq)
-      MPIMeasurements.endSequence(daq, numSamples)
+      startWindow(daq)
+      MPIMeasurements.waitForSequenceEnd(daq)
+      stopWindow(daq)
       @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
-      MPIMeasurements.startTx(daq)
+      startWindow(daq)
       sleep(0.01)
       @test !MPIMeasurements.inMeasurement(daq)
-      MPIMeasurements.stopTx(daq)
+      stopWindow(daq)
     end
   end
   close(simulatedScanner)

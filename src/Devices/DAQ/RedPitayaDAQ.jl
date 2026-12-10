@@ -1067,7 +1067,8 @@ rxChannelIndicesReference(daq::RedPitayaDAQ) = frameChannelIndices(daq, daq.refC
 
 #### Tx and Rx
 function setup(daq::RedPitayaDAQ, sequence::Sequence)
-  stopTx(daq)
+  softwareTrigger!(daq, false)
+  enterConfigurationMode(daq)
   setupRx(daq, sequence)
   sequenceVolt = applyForwardCalibration(sequence, daq)
   setupTx(daq, sequenceVolt)
@@ -1192,15 +1193,6 @@ function setupRx(daq::RedPitayaDAQ, decimation, numSamplesPerPeriod, numPeriodsP
   _setupRx(daq, numSamplesPerPeriod * daq.acqNumAverages, numPeriodsPerFrame)
 end
 
-# Starts both tx and rx in the case of the Red Pitaya since both are entangled by the master trigger.
-function startTx(daq::RedPitayaDAQ; isControlStep=false)
-  if usesCounterTrigger(daq) && !isControlStep
-    enableCounterTrigger!(daq)
-  end
-  enterAcquisitionMode(daq)
-  softwareTrigger!(daq, true)
-end
-
 export enableCounterTrigger!
 """
     enableCounterTrigger!(daq::RedPitayaDAQ)
@@ -1306,7 +1298,8 @@ function prepareControl(daq::RedPitayaDAQ, seq::Sequence)
 end
 
 function prepareTx(daq::RedPitayaDAQ, sequence::Sequence)
-  stopTx(daq)
+  softwareTrigger!(daq, false)
+  enterConfigurationMode(daq)
   allAmps  = Dict{String, Vector{typeof(1.0u"V")}}()
   allPhases = Dict{String, Vector{typeof(1.0u"rad")}}()
   allAwg = Dict{String, Vector{typeof(1.0u"V")}}()

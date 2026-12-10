@@ -24,7 +24,7 @@ default window runs for about 3 s and the abort happens during the measurement.
    instead of stopping hard), then `interruptProducer` closes the connections and the producer ends
    within `interruptTime` (expected: well below 1 s; `producerResult` is usually an error of the
    closed socket). For 8 s after the interrupt the script prints every change of server mode and
-   master trigger of the master Red Pitaya. `stopTx` connects again.
+   master trigger of the master Red Pitaya. `enterConfigurationMode` connects again.
 3. **Complete window after the abort:** same number of samples as in 1. A warning reports a
    difference. The first and the middle chunk are compared with those of window 1 per channel:
    `shift` is the offset in samples with the smallest difference (expected 0), `relDiff` the RMS

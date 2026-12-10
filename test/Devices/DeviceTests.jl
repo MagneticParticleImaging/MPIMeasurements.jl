@@ -144,9 +144,11 @@
       @test calibration(daq, "tx_main", 25e3) ≈ 0.1u"V/mT"
       @test numTxChannelsActive(daq) == 1
 
-      startTx(daq)
+      MPIMeasurements.enterAcquisitionMode(daq)
+      MPIMeasurements.softwareTrigger!(daq, true)
       @test !isnothing(daq.txStart)
-      stopTx(daq)
+      MPIMeasurements.softwareTrigger!(daq, false)
+      MPIMeasurements.enterConfigurationMode(daq)
       @test isnothing(daq.txStart)
 
       sequence = sequenceFromTOML(joinpath(testConfigDir, "TestSimpleSimulatedScanner", "Sequences", "SimpleSimulatedSequence.toml"))
