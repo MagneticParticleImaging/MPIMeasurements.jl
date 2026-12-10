@@ -98,18 +98,14 @@ function performExperiment(protocol::MPIForceProtocol)
   # Start async measurement
   protocol.measuring = true
 
-  sequence = protocol.params.sequence
   daq = getDAQ(protocol.scanner)
-  if protocol.params.controlTx
-    sequence = controlTx(protocol.txCont, sequence)
-  end
-  setup(daq, sequence)
-
-  timing = getTiming(daq)
 
   # A stop or cancel request ramps the fields down and ends the trigger window early
   try
     withArmedScanner(protocol, protocol.params.sequence) do
+      sequence = protocol.params.controlTx ? controlTx(protocol.txCont, protocol.params.sequence) : protocol.params.sequence
+      setup(daq, sequence)
+      timing = getTiming(daq)
       runSequence(protocol.scanner) do
         while currentSample(daq) < timing.finish
           handleEvents(protocol)

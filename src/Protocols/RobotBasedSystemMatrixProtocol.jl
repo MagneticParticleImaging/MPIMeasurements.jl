@@ -261,7 +261,7 @@ function prepareDAQ(protocol::RobotBasedSystemMatrixProtocol)
   sequence = protocol.params.sequence
   if protocol.params.controlTx 
     if isnothing(protocol.contSequence) || protocol.restored || (calib.currPos == 1)
-      protocol.contSequence = controlTx(protocol.txCont, protocol.params.sequence)
+      protocol.contSequence = withArmedScanner(() -> controlTx(protocol.txCont, protocol.params.sequence), protocol, protocol.params.sequence)
       protocol.restored = false
     end
     if isempty(protocol.systemMeasState.drivefield)

@@ -333,12 +333,10 @@ function performMeasurement(protocol::MultiSequenceSystemMatrixProtocol)
   daq = getDAQ(protocol.scanner)
 
   sequence = protocol.allSequences[index]
-  measSequence = protocol.params.controlTx ? controlTx(protocol.txCont, sequence) : sequence
-  setup(daq, measSequence)
-
-  buffer = sequenceBuffer(protocol, index)
   calib.producer = @tspawnat protocol.scanner.generalParams.producerThreadID withArmedScanner(protocol, sequence) do
-    runSequence(buffer, protocol.scanner)
+    measSequence = protocol.params.controlTx ? controlTx(protocol.txCont, sequence) : sequence
+    setup(daq, measSequence)
+    runSequence(sequenceBuffer(protocol, index), protocol.scanner)
   end
   # Storing runs while the next sequence is prepared
   calib.consumer = @tspawnat protocol.scanner.generalParams.consumerThreadID storeMeasurement(protocol, calib.producer, index)

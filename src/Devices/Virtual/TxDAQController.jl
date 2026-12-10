@@ -77,7 +77,11 @@ Base.@kwdef mutable struct TxDAQController <: VirtualDevice
   controlResults::OrderedDict{String, Union{typeof(1.0im*u"V/T"), Dict{Float64,typeof(1.0im*u"V/T")}}} = OrderedDict{String, Union{typeof(1.0im*u"V/T"), Dict{Float64,typeof(1.0im*u"V/T")}}}()
   lastDCResults::Union{Vector{@NamedTuple{V::Vector{Float64}, B::Vector{Float64}}},Nothing} = nothing
   lastChannelIDs::Vector{String} = String[]
+  "Controller of the scanner, which runs the trigger window of each control step."
+  controller::Union{ScannerController, Nothing} = nothing
 end
+
+attachController!(txCont::TxDAQController, controller::ScannerController) = (txCont.controller = controller; nothing)
 
 function calibration(txCont::TxDAQController, channelID::AbstractString)
   if haskey(txCont.controlResults, channelID) && txCont.controlResults[channelID] isa typeof(1.0u"V/T")
@@ -378,34 +382,22 @@ function controlTx(txCont::TxDAQController, seq::Sequence)
   end
 end
 
+"""
+    controlTx(txCont, control::ControlSequence)
+
+Controls the transmit channels of `control` step by step until the field reaches the target or
+`maxControlSteps` steps are done, and returns `control`. Each control step is one trigger window
+of the scanner controller (`runSequence`), so the scanner must be armed (`withArmedScanner`).
+"""
 function controlTx(txCont::TxDAQController, control::ControlSequence)
-  # Prepare and check channel under control
+  isnothing(txCont.controller) && error("The TxDAQController $(deviceID(txCont)) has no scanner controller to run its control steps; it must be a device of a scanner.")
   daq = dependency(txCont, AbstractDAQ)
-  
+
   Ω = calcDesiredField(control)
   txCont.cont = control
   if !checkVoltLimits(calcControlMatrix(control), control)
     error("Initial guess for the controller already exceeds the possibilities of the DAQ!")
   end
-
-  # Start Tx
-  su = nothing
-  if hasDependency(txCont, SurveillanceUnit)
-    su = dependency(txCont, SurveillanceUnit)
-  end
-  if !isnothing(su)
-    enableACPower(su)
-  end
-
-  tempControl = nothing
-  if hasDependency(txCont, TemperatureController)
-    tempControl = dependency(txCont, TemperatureController)
-  end
-  if !isnothing(tempControl)
-    disableControl(tempControl)
-  end
-
-  amps = getRequiredAmplifiers(txCont, control.currSequence)
 
   # Hacky solution
   controlPhaseDone = false
@@ -413,8 +405,6 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
   i = 1
 
   try
-    turnOn(amps)
-
     while !controlPhaseDone && i <= txCont.params.maxControlSteps
       @info "CONTROL STEP $i"
       # Prepare control measurement
@@ -431,25 +421,9 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
         end
       end
 
-      channel = Channel{channelType(daq)}(32)
       buffer = AsyncBuffer(FrameSplitterBuffer(daq; ref = StorageBuffer[DriveFieldBuffer(1, zeros(ComplexF64, controlMatrixShape(control)..., 1, acqNumFrames(control.currSequence)), control)]), daq)
       @debug "Control measurement started"
-      producer = @async begin
-        @debug "Starting control producer" 
-        endSample = asyncProducer(channel, daq, isControlStep=true)
-        endSequence(daq, endSample)
-      end
-      bind(channel, producer)
-      consumer = @async begin 
-        while isopen(channel) || isready(channel)
-          while isready(channel)
-            chunk = take!(channel)
-            push!(buffer, chunk)
-          end
-          sleep(0.001)
-        end      
-      end
-      wait(consumer)
+      runSequence(buffer, txCont.controller)
       @debug "Control measurement finished"
 
       @debug "Evaluating control step"
@@ -474,37 +448,6 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
     @error "Exception during control loop" exception=(ex, catch_backtrace())
     resetCachedCalibration(txCont)
     controlPhaseError = ex
-  finally
-    try 
-      stopTx(daq)
-    catch ex
-      @error "Could not stop tx"
-      @error ex
-    end
-    @sync for amp in amps
-      @async try 
-        turnOff(amp)
-      catch ex
-        @error "Could not turn off amplifier $(deviceID(amp))"
-        @error ex
-      end
-    end
-    try 
-      if !isnothing(tempControl)
-        enableControl(tempControl)
-      end
-    catch ex
-      @error "Could not enable heating control"
-      @error ex
-    end
-    try
-      if !isnothing(su)
-        disableACPower(su)
-      end
-    catch ex
-      @error "Could not disable AC power"
-      @error ex
-    end
   end
   
   if !controlPhaseDone

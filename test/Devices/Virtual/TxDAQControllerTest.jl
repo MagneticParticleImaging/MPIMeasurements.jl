@@ -18,7 +18,6 @@ end
     daq = getDAQ(scanner)
     seq = sequenceFromTOML(joinpath(testConfigDir, "TestSimpleSimulatedScanner", "Sequences", "SimpleSimulatedSequence.toml"))
     txParams = TxDAQControllerParams(phaseAccuracy=0.01u"rad", relativeAmplitudeAccuracy=0.01)
-    noDeps() = Dict{String, Union{Device, Missing}}()
 
     @testset "without amplifiers" begin
       txCont = TxDAQController(deviceID="txCont", params=txParams, dependencies=Dict{String, Union{Device, Missing}}("daq" => daq))
@@ -28,17 +27,9 @@ end
       @test isnothing(turnOn(amps))
     end
 
-    @testset "cleanup when an amplifier fails to turn on" begin
-      su = DummySurveillanceUnit(deviceID="su", params=DummySurveillanceUnitParams(), dependencies=noDeps())
-      amp = TestFailingAmplifier(deviceID="failingAmp", params=TestFailingAmplifierParams(channelID="tx_main"), dependencies=noDeps())
-      unusedAmp = SimulatedAmplifier(deviceID="unusedAmp", params=SimulatedAmplifierParams(channelID="other"), dependencies=noDeps())
-      deps = Dict{String, Union{Device, Missing}}("daq" => daq, "su" => su, "amp" => amp, "unusedAmp" => unusedAmp)
-      txCont = TxDAQController(deviceID="txCont", params=txParams, dependencies=deps)
-
-      @test MPIMeasurements.getRequiredAmplifiers(txCont, seq) == [amp]
-      @test_throws "failed to turn on" controlTx(txCont, StubControlSequence(seq))
-      @test amp.turnOffCalls == 1
-      @test !su.acPowerEnabled
+    @testset "without a scanner controller" begin
+      txCont = TxDAQController(deviceID="txCont", params=txParams, dependencies=Dict{String, Union{Device, Missing}}("daq" => daq))
+      @test_throws "has no scanner controller" controlTx(txCont, StubControlSequence(seq))
     end
   end
 end
@@ -58,11 +49,14 @@ end
     function newTxCont(; kwargs...)
       params = TxDAQControllerParams(; phaseAccuracy = 0.5u"°", relativeAmplitudeAccuracy = 0.01, kwargs...)
       deps = Dict{String, Union{Device, Missing}}("daq" => daq, "su" => su, "amp" => amp, "tempControl" => tempControl)
-      return TxDAQController(deviceID = "txCont", params = params, dependencies = deps)
+      txCont = TxDAQController(deviceID = "txCont", params = params, dependencies = deps)
+      attachController!(txCont, simulatedScanner.controller)
+      return txCont
     end
     sequence() = sequenceFromTOML(sequenceFixture("SimulatedControlSequence.toml"))
     numSteps(logs) = count(log -> startswith(string(log.message), "CONTROL STEP"), logs)
     controlledComponent(cont) = components(first(periodicElectricalTxChannels(MPIMeasurements.getControlResult(cont))))[1]
+    # The control loop runs trigger windows of the scanner controller and switches no devices
     function devicesReleased()
       @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
       @test !amp.state

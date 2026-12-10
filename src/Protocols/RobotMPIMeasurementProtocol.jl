@@ -171,8 +171,8 @@ end
 
 function measurement(protocol::RobotMPIMeasurementProtocol)
   protocol.measuring = true
-  setupMeasurement(protocol)
   withArmedScanner(protocol, protocol.params.sequence) do
+    setupMeasurement(protocol) # control steps are trigger windows of the armed scanner
     runSequenceHandlingEvents(protocol, protocol.seqMeasState.sequenceBuffer)
   end
   protocol.measuring = false

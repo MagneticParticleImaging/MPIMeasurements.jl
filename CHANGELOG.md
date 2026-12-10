@@ -32,6 +32,11 @@
 - breaking: `asyncProducer(channel, protocol, sequence)` is removed (use `withArmedScanner` and
   `runSequence`), and the protocol function `asyncMeasurement` is now `setupMeasurement`; it
   sets up the DAQ and the buffer chain without starting the measurement.
+- breaking: `controlTx` runs each control step as a trigger window of the scanner controller
+  (`runSequence`) and no longer switches the surveillance unit, the temperature control or the
+  amplifiers; the scanner must be armed around it (`withArmedScanner`). A `TxDAQController`
+  gets the controller of its scanner through `attachController!`. The protocols control the
+  fields after arming the scanner.
 - the counter trigger of a `RedPitayaDAQ` with `useCounterTrigger` is used only in the trigger
   windows of `MechanicalMPIMeasurementProtocol`; before, every protocol used it.
 - fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
