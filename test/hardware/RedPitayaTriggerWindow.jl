@@ -61,7 +61,9 @@ end
 
 function compareWindows(label, a, b, maxShift)
   for ch in axes(a, 1)
-    @info "$label, channel $ch" alignment(view(a, ch, :), view(b, ch, :), maxShift, 10 * maxShift)...
+    result = alignment(view(a, ch, :), view(b, ch, :), maxShift, 10 * maxShift)
+    @info "$label, channel $ch" result...
+    result.shift == 0 || @warn "$label, channel $ch: the data is shifted against window 1; the sequence did not start at the trigger" result.shift
   end
 end
 
