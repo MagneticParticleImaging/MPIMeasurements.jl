@@ -62,6 +62,10 @@
   Red Pitaya again after `setup`.
 - fixes: `TemperatureBuffer` no longer throws when a chunk completes several frames at once, and
   `RobotMPIMeasurementProtocol` starts its consumer with the correct arguments.
+- fixes: `RedPitayaDAQ` switches off a master trigger that a lost connection or a crashed session
+  left on, at `init` and after a failed read. Before, the next measurement ran without a trigger
+  edge and its data did not start at the trigger. Starting a trigger window throws if the trigger
+  is already on, and stopping it throws if the Red Pitaya refuses to switch the trigger off.
 
 ### Protocol helpers
 - the new function `protocolOffsetChannels(sequence)` returns all

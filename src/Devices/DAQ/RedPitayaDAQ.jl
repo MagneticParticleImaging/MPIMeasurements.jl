@@ -151,10 +151,7 @@ function _init(daq::RedPitayaDAQ)
     end
   end
 
-  if serverMode(daq.rpc) == ACQUISITION
-    masterTrigger!(daq.rpc, false)
-    serverMode!(daq.rpc, CONFIGURATION)
-  end
+  switchOffLeftoverTrigger!(daq)
 
   if usesCounterTrigger(daq)
     counterTrigger_reset!(daq.rpc)
@@ -1022,14 +1019,7 @@ function streamRxData!(channel::Channel, daq::RedPitayaDAQ, numFrames)
   catch e
     @info "Attempting reconnect to reset pipeline"
     daq.rpc = RedPitayaCluster(daq.params.ips; triggerMode=daq.params.triggerMode)
-    if serverMode(daq.rpc) == ACQUISITION
-      for ch in daq.rampingChannel
-        enableRampDown!(daq.rpc, ch, true)
-      end
-      # TODO wait
-      masterTrigger!(daq.rpc, false)
-      serverMode!(daq.rpc, CONFIGURATION)
-    end
+    switchOffLeftoverTrigger!(daq)
     daq.rpv = nothing
     rethrow(e)
   end
@@ -1234,15 +1224,34 @@ end
 
 function softwareTrigger!(daq::RedPitayaDAQ, on::Bool)
   if on
-    masterTrigger!(daq.rpc, true)
+    # Without the rising edge the sequence does not start at the trigger
+    masterTrigger(daq.rpc) && error("The master trigger of the DAQ `$(deviceID(daq))` is already on.")
+    masterTrigger!(daq.rpc, true) || error("The DAQ `$(deviceID(daq))` did not switch the master trigger on.")
     if daq.counterTriggerRequested
       @info "Arming trigger"
       counterTrigger_arm!(daq.rpc)
     end
     @debug "Started tx"
   elseif masterTrigger(daq.rpc)
-    masterTrigger!(daq.rpc, false) # only deactivate trigger if it is currently active
+    masterTrigger!(daq.rpc, false) && # only deactivate trigger if it is currently active
+      error("The DAQ `$(deviceID(daq))` did not switch the master trigger off (server mode $(serverMode(daq.rpc))).")
   end
+end
+
+# A new `RedPitayaCluster` puts the servers into configuration mode, in which they refuse
+# `RP:TRIGger`. A master trigger that a lost connection or a crashed session left on is
+# switched off from acquisition mode; with the trigger on, the next sequence would not start
+# at the trigger.
+function switchOffLeftoverTrigger!(daq::RedPitayaDAQ)
+  masterTrigger(daq.rpc) || return
+  @warn "The master trigger of the DAQ `$(deviceID(daq))` was still on and is switched off."
+  serverMode!(daq.rpc, ACQUISITION)
+  masterTrigger!(daq.rpc, false) &&
+    error("The DAQ `$(deviceID(daq))` did not switch the leftover master trigger off (server mode $(serverMode(daq.rpc))).")
+  serverMode!(daq.rpc, CONFIGURATION)
+  serverMode(daq.rpc) == CONFIGURATION ||
+    error("The DAQ `$(deviceID(daq))` did not return to configuration mode after switching the master trigger off.")
+  return
 end
 
 triggerSource(daq::RedPitayaDAQ) = daq.params.triggerMode == ALL_INTERNAL ? :internal : :external
