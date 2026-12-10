@@ -59,8 +59,10 @@ configuration.
    the stored file has all frames, 10 of them background frames, finite and not only zero values,
    and one temperature per frame.
 2. **`MPIMeasurement` cancelled** halfway through the foreground measurement: the cancel is
-   acknowledged, the producer ends (`producerTime`), no sequence is running afterwards. Check on the
-   oscilloscope that the outputs stop. A warning reports a measurement that ended before the cancel.
+   acknowledged and the protocol ends. `MPIMeasurementProtocol` does not stop the running
+   sequence: the outputs run to the end of the window and ramp down, and `producerTime` is about the
+   remaining window time. Afterwards no sequence is running. A warning reports a measurement that
+   ended before the cancel.
 3. **`MPIMeasurement` after the cancel:** as 1; on the oscilloscope a normal sequence.
 4. **`ContinousMeasurement`:** at least three measurements, foreground data available, cancel.
 5. **`RobotBasedSystemMatrix`** with the simulated robot: all positions measured and stored. If
