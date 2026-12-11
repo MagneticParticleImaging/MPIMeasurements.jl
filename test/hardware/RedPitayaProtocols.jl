@@ -72,15 +72,24 @@ function storeMeasurement(user, label)
   return file
 end
 
-# After a protocol the Red Pitaya must not be in a running sequence
+# After a protocol the Red Pitaya must not be in a running sequence; a later protocol would talk
+# to the DAQ at the same time as the remaining producer
 function checkStopped(label)
-  try
-    sample = currentSample(daq)
-    @warn "$label: the DAQ still reports a running sequence" sample
+  sample = try
+    currentSample(daq)
   catch e
     e isa SequenceNotRunningError || rethrow()
     @info "$label: no sequence running"
+    return
   end
+  error("$label: the DAQ still reports a running sequence (sample $sample)")
+end
+
+# A cancelled protocol ends before its producer; the producer runs the sequence to its end
+function waitForProducer(protocol, label)
+  producer = protocol.seqMeasState.producer
+  producerTime = @elapsed (timedwait(() -> istaskdone(producer), 30.0) == :ok || error("$label: the producer did not end"))
+  @info "$label: producer ended" producerTime istaskfailed(producer)
 end
 
 function mpiMeasurement(label)
@@ -112,9 +121,7 @@ try
   @info "Cancelled (check on the oscilloscope)" reply cancelTime
   reply == OperationSuccessfulEvent(CancelEvent()) || @warn "The measurement ended before the cancel; use more frames"
   executionEnded(protocol) || error("The cancelled protocol did not end")
-  producer = protocol.seqMeasState.producer
-  producerTime = @elapsed (timedwait(() -> istaskdone(producer), 30.0) == :ok || error("The producer did not end"))
-  @info "Producer ended" producerTime istaskfailed(producer)
+  waitForProducer(protocol, "Cancelled measurement")
   checkStopped("Cancelled measurement")
 
   println("\n=== 3. MPIMeasurement after the cancel ===")
@@ -131,6 +138,7 @@ try
   @info "Continuous measurement" protocol.counter size(MF.measData(reply.data))
   @info "Cancelled" request(user, CancelEvent())
   executionEnded(protocol) || error("The continuous measurement did not end")
+  waitForProducer(protocol, "Continuous measurement")
   checkStopped("Continuous measurement")
 
   println("\n=== 5. RobotBasedSystemMatrix with the simulated robot ===")

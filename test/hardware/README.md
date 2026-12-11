@@ -65,10 +65,12 @@ configuration.
    ended before the cancel.
 3. **`MPIMeasurement` after the cancel:** as 1; on the oscilloscope a normal sequence.
 4. **`ContinousMeasurement`:** at least three measurements, foreground data available, cancel.
+   As in 2, the script waits for the sequence of the cancelled measurement to end.
 5. **`RobotBasedSystemMatrix`** with the simulated robot: all positions measured and stored. If
    calibration data of an earlier run exists, the question to resume it is answered with no.
 6. **`MPIMeasurement`** once more after all protocols.
 
-After every protocol the script checks that the DAQ reports no running sequence. What to note:
+After every protocol the script checks that the DAQ reports no running sequence and stops with an
+error otherwise. What to note:
 every warning and error, the stored sizes and `extrema`, `cancelTime` and `producerTime`, and what
 the oscilloscope shows in 2 and 3.
