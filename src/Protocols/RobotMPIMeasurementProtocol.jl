@@ -198,7 +198,6 @@ end
 function cancel(protocol::RobotMPIMeasurementProtocol)
   protocol.cancelled = true
   #put!(protocol.biChannel, OperationNotSupportedEvent(CancelEvent()))
-  # TODO stopTx and reconnect for pipeline and so on
 end
 
 function handleEvent(protocol::RobotMPIMeasurementProtocol, event::DataQueryEvent)

@@ -169,7 +169,6 @@ end
 function cancel(protocol::ContinousMeasurementProtocol)
   protocol.cancelled = true
   #put!(protocol.biChannel, OperationNotSupportedEvent(CancelEvent()))
-  # TODO stopTx and reconnect for pipeline and so on
 end
 
 function handleEvent(protocol::ContinousMeasurementProtocol, event::DataQueryEvent)

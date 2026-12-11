@@ -177,12 +177,191 @@ end
 @testitem "Controller: order of the DAQ hooks" setup = [TestConfig, FlexibleDAQs, SequenceFixtures] begin
   scanner = MPIScanner("TestFlexibleScanner")
   daq = getDAQ(scanner)
-  MPIMeasurements.setup(daq, sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml")))
+  sequence = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
+  MPIMeasurements.setup(daq, sequence)
+  configure(scanner, sequence)
   empty!(daq.calls)
   arm(scanner)
   startAcquisition(scanner)
   finishAcquisition(scanner)
   disarm(scanner)
   @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :softwareTriggerOff, :enterConfigurationMode]
+
+  # An aborted window ramps down before the trigger goes off
+  arm(scanner)
+  empty!(daq.calls)
+  @test_throws "failed in the window" runSequence(() -> error("failed in the window"), scanner)
+  @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :rampDown, :softwareTriggerOff, :enterConfigurationMode]
+  @test state(scanner) == SC_READY
+
+  # So does a `disarm` in a window
+  startAcquisition(scanner)
+  empty!(daq.calls)
+  disarm(scanner)
+  @test daq.calls == [:rampDown, :softwareTriggerOff]
+  finishAcquisition(scanner)
+  close(scanner)
+end
+
+@testitem "Controller: transitions" begin
+  using MPIMeasurements: ScannerCommandError, IllegalStateException
+
+  c = VirtualScannerController(highPowerOnAtStartup = false)
+  # The shutdown cannot be confirmed in an unknown state
+  @test_throws IllegalStateException disarm(c)
+  startup(c)
+  @test state(c) == SC_STANDBY
+
+  refused(f, result) = try
+    f()
+    false
+  catch e
+    e isa ScannerCommandError && e.result == result
+  end
+
+  # Refused transitions change nothing
+  seq = stateSeq(c)
+  @test refused(() -> arm(c), 1)
+  @test refused(() -> prepare(c), 1)
+  @test refused(() -> configure(c, MeasurementConfig(Amplifier[])), 1)
+  @test refused(() -> acknowledgeFault(c), 1)
+  @test refused(() -> startAcquisition(c), 1)
+  @test !isConfigured(c)
+  @test state(c) == SC_STANDBY
+  @test stateSeq(c) == seq
+
+  highPowerOn(c)
+  @test refused(() -> highPowerOn(c), 1)
+  # Not configured
+  @test refused(() -> arm(c), 9)
+  @test refused(() -> prepare(c), 9)
+  @test state(c) == SC_SYSTEM_ON
+  # Nothing to do when not armed
+  disarm(c)
+  @test state(c) == SC_SYSTEM_ON
+  @test_throws ArgumentError disarm(c; target = SC_STANDBY)
+
+  configure(c, MeasurementConfig(Amplifier[]))
+  prepare(c)
+  arm(c)
+  @test state(c) == SC_READY
+  @test refused(() -> arm(c), 1)
+  @test refused(() -> configure(c, MeasurementConfig(Amplifier[])), 1)
+  disarm(c; target = SC_PREPARED)
+  @test state(c) == SC_PREPARED
+  unprepare(c)
+  @test state(c) == SC_SYSTEM_ON
+end
+
+@testitem "Controller: state channel" begin
+  c = VirtualScannerController()
+  channel = stateChannel(c)
+  startup(c)
+  @test [take!(channel).state for _ in 1:3] == [SC_BOOTING, SC_STANDBY, SC_SYSTEM_ON]
+  @test !isready(channel)
+  @test stateSeq(c) == 3
+
+  # A full channel drops the oldest changes and does not block
+  configure(c, MeasurementConfig(Amplifier[]))
+  for _ in 1:MPIMeasurements.STATE_CHANNEL_SIZE
+    prepare(c)
+    unprepare(c)
+  end
+  @test Base.n_avail(channel) == MPIMeasurements.STATE_CHANNEL_SIZE
+  entries = [take!(channel) for _ in 1:MPIMeasurements.STATE_CHANNEL_SIZE]
+  @test last(entries) == MPIMeasurements.status(c)
+  @test diff([e.seq for e in entries]) == ones(Int, MPIMeasurements.STATE_CHANNEL_SIZE - 1)
+  close(c)
+end
+
+@testitem "Controller: configuration of a measurement" setup = [TestConfig, SequenceFixtures] begin
+  using MPIMeasurements: ScannerCommandError
+  scanner = MPIScanner("TestSimpleSimulatedScanner")
+  sequence = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
+  configure(scanner, sequence)
+  prepare(scanner)
+  # The same configuration needs no new `configure`, another one is refused outside of SC_SYSTEM_ON
+  configure(scanner, sequence)
+  amp = getDevice(scanner, "simulated_amplifier")
+  @test_throws ScannerCommandError configure(scanner.controller, MeasurementConfig([amp]))
+  @test activeConfig(scanner) == MeasurementConfig(Amplifier[])
+  unprepare(scanner)
+  close(scanner)
+end
+
+@testitem "Controller: robots" setup = [TestConfig, SequenceFixtures] begin
+  using MPIMeasurements: IllegalStateException
+  scanner = MPIScanner("TestSimpleSimulatedScanner")
+  robot = getRobot(scanner)
+  enable(robot)
+  doReferenceDrive(robot)
+  configure(scanner, sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml")))
+  arm(scanner)
+  @test state(robot) == MPIMeasurements.DISABLED
+  # No trigger window while a robot can move
+  enable(robot)
+  @test_throws IllegalStateException startAcquisition(scanner)
+  @test state(scanner) == SC_READY
+  disable(robot)
+  disarm(scanner)
+  @test state(robot) == MPIMeasurements.READY
+  close(scanner)
+end
+
+@testitem "Controller: stopped trigger windows" setup = [TestConfig, FlexibleDAQs, SequenceFixtures] begin
+  using MPIMeasurements: IllegalStateException
+
+  scanner = MPIScanner("TestFlexibleScanner")
+  # A short deadline: the window of the flexible DAQ lasts less than a millisecond
+  close(scanner.controller)
+  c = VirtualScannerController(timeoutMargin = 0.5)
+  startup(c)
+  attachScanner!(c, scanner)
+  scanner.controller = c
+  daq = getDAQ(scanner)
+  sequence = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
+  MPIMeasurements.setup(daq, sequence)
+  configure(scanner, sequence)
+
+  @testset "Deadline" begin
+    arm(scanner)
+    empty!(daq.calls)
+    @test_throws AcquisitionAbortedException runSequence(() -> sleep(2), scanner)
+    @test state(scanner) == SC_SYSTEM_ON
+    @test errorId(scanner) == MPIMeasurements.ERROR_ACQUISITION_TIMEOUT
+    @test findfirst(==(:rampDown), daq.calls) < findfirst(==(:softwareTriggerOff), daq.calls)
+    @test :interruptProducer in daq.calls
+    @test !MPIMeasurements.windowOpen(c)
+
+    # The next measurement works; a window that ends in time is not stopped
+    arm(scanner)
+    @test errorId(scanner) == 0
+    @test runSequence(() -> 42, scanner) == 42
+    @test state(scanner) == SC_READY
+    sleep(1)
+    @test state(scanner) == SC_READY
+    disarm(scanner)
+  end
+
+  @testset "Disarm from another task" begin
+    daq.blockProducer = true
+    arm(scanner)
+    channel = Channel{MPIMeasurements.channelType(daq)}(32)
+    producer = Threads.@spawn runSequence(channel, scanner)
+    @test timedwait(() -> state(scanner) == SC_ACQUIRING, 5.0) == :ok
+    # No new `arm` while the window is open
+    @test_throws IllegalStateException arm(scanner)
+    empty!(daq.calls)
+    disarm(scanner)
+    awaitWindowClosed(scanner)
+    @test istaskfailed(producer)
+    @test producer.exception isa AcquisitionAbortedException
+    @test producer.exception.errorId == 0
+    # The producer may still record its `readData`
+    @test filter(in((:rampDown, :softwareTriggerOff, :interruptProducer)), daq.calls) == [:rampDown, :softwareTriggerOff, :interruptProducer]
+    @test state(scanner) == SC_SYSTEM_ON
+    daq.blockProducer = false
+  end
+
   close(scanner)
 end

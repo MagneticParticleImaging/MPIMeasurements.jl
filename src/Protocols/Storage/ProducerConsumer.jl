@@ -39,8 +39,9 @@ end
 
 Configures the scanner of `protocol` for `sequence` (the sequence of the user, with nominal
 field strengths), arms it, runs `f()` and disarms it afterwards into the state in which the
-measurement began. If `f` fails, its error is thrown and a failing `disarm` is logged;
-otherwise a failing `disarm` throws.
+measurement began. `disarm` ends a trigger window that still runs with a ramp; then
+`awaitWindowClosed` waits until its producer has cleaned up. If `f` fails, its error is thrown
+and a failing `disarm` is logged; otherwise a failing `disarm` throws.
 """
 function withArmedScanner(f, protocol::Protocol, sequence::Sequence)
   scanner_ = scanner(protocol)
@@ -54,7 +55,11 @@ function withArmedScanner(f, protocol::Protocol, sequence::Sequence)
     return result
   finally
     try
-      disarm(scanner_; target = back)
+      try
+        disarm(scanner_; target = back)
+      finally
+        awaitWindowClosed(scanner_)
+      end
     catch e
       completed && rethrow()
       @error "Could not disarm the scanner after a failed measurement" exception = (e, catch_backtrace())
@@ -67,8 +72,9 @@ end
 
 Runs one trigger window into `buffer` (`runSequence(buffer, scanner)`) on the producer thread of
 the scanner, as `protocol.seqMeasState.producer`, and handles the events of `protocol` until it
-ends. After a cancel request the window still runs to the end of its sequence; then a
-`CancelException` is thrown. A failed window throws a `TaskFailedException`.
+ends. A cancel request throws a `CancelException` at once; the `disarm` of
+[`withArmedScanner`](@ref) then ramps down the running window and stops the producer. A failed
+window throws a `TaskFailedException`.
 """
 function runSequenceHandlingEvents(protocol::Protocol, buffer::StorageBuffer)
   scanner_ = scanner(protocol)
@@ -76,16 +82,8 @@ function runSequenceHandlingEvents(protocol::Protocol, buffer::StorageBuffer)
   protocol.seqMeasState.producer = producer
   while !istaskdone(producer)
     handleEvents(protocol)
-    protocol.cancelled && break
+    protocol.cancelled && throw(CancelException())
     sleep(0.05)
-  end
-  if protocol.cancelled
-    try
-      wait(producer)
-    catch e
-      @error "The trigger window failed after the cancel request" exception = e
-    end
-    throw(CancelException())
   end
   wait(producer)
   return nothing

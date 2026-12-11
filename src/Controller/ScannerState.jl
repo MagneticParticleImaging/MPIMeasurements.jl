@@ -1,5 +1,5 @@
 export ScannerState, SC_UNKNOWN, SC_BOOTING, SC_CONTROL_ONLY, SC_STANDBY, SC_SYSTEM_ON,
-  SC_PREPARED, SC_READY, SC_ACQUIRING, SC_FAULT, atLeast, ScannerController
+  SC_PREPARED, SC_READY, SC_ACQUIRING, SC_FAULT, atLeast, ScannerController, ScannerStatus
 
 """
 State of a scanner, as its controller reports it.
@@ -41,14 +41,38 @@ Whether `s` is `target` or a state further along the way to `SC_ACQUIRING`. `SC_
 atLeast(s::ScannerState, target::ScannerState) = SCANNER_STATE_RANK[s] >= SCANNER_STATE_RANK[target]
 
 """
+    ScannerStatus(state, seq, errorId)
+
+State of a scanner with the counter `seq`, which increases with every change of state, and the
+reason of the last shutdown without a command (`errorId`, `0` for none; the codes depend on the
+controller).
+"""
+struct ScannerStatus
+  state::ScannerState
+  seq::Int
+  errorId::Int
+end
+
+# Trigger window of a controller. Separate from the lock of the transitions, which is held during
+# slow device commands.
+mutable struct TriggerWindow
+  @atomic open::Bool
+  # The last `finishAcquisition` ended the acquisition (`SC_ACQUIRING` → `SC_READY`)
+  @atomic finished::Bool
+end
+TriggerWindow() = TriggerWindow(false, false)
+
+"""
 Runs the state machine of a scanner and switches the devices that belong to each transition.
 A controller is not a `Device`; the `MPIScanner` delegates its state functions to it.
 
-Every subtype has a field `scanner` (`nothing` until `attachScanner!`) and implements the
-backend functions `state`, `errorId`, `startup`, `highPowerOn`, `highPowerOff`, `activeConfig`,
-`isConfigured`, `prepare`, `unprepare`, `acknowledgeFault`, `timeoutMargin`,
-`expectedTriggerSource`, `_configure`, `_arm`, `_disarm`, `_startAcquisition` and
-`_finishAcquisition`, and a constructor from the `[Controller]` section of the scanner
-configuration (a `Dict` without the key `type`).
+Every subtype has the fields `scanner` (`nothing` until `attachScanner!`) and `window` (a
+`TriggerWindow()`) and implements the backend functions `status`, `stateChannel`, `startup`,
+`highPowerOn`, `highPowerOff`, `activeConfig`, `isConfigured`, `prepare`, `unprepare`,
+`acknowledgeFault`, `timeoutMargin`, `expectedTriggerSource`, `_configure`, `_arm`, `_disarm`,
+`_startAcquisition` and `_finishAcquisition`, and a constructor from the `[Controller]` section
+of the scanner configuration (a `Dict` without the key `type`). Every backend function checks
+the state it starts from and throws a `ScannerCommandError` without effect if the transition is
+not allowed; `_disarm` does nothing if the scanner is not armed.
 """
 abstract type ScannerController end

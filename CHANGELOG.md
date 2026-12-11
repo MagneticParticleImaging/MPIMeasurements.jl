@@ -27,8 +27,8 @@
 - `MPIMeasurementProtocol`, `MPSMeasurementProtocol`, `ContinousMeasurementProtocol`,
   `MechanicalMPIMeasurementProtocol`, `RobotMPIMeasurementProtocol`, `MPIForceProtocol` and
   `MultiSequenceSystemMatrixProtocol` measure through the controller and no longer switch
-  devices themselves. A cancel request during a measurement ends the protocol after the trigger
-  window; the sequence runs to its end.
+  devices themselves. A cancel request during a measurement ends the protocol at once: the
+  running sequence is ramped down and its producer stopped.
 - breaking: `asyncProducer` is removed (use `withArmedScanner` and `runSequence`), and the
   protocol function `asyncMeasurement` is now `setupMeasurement`; it
   sets up the DAQ and the buffer chain without starting the measurement.
@@ -46,6 +46,23 @@
   position fails; before, it logged the error and moved on.
 - the counter trigger of a `RedPitayaDAQ` with `useCounterTrigger` is used only in the trigger
   windows of `MechanicalMPIMeasurementProtocol`; before, every protocol used it.
+- the controller checks the state of every transition and refuses a transition that the
+  state machine does not allow, or `arm` and `prepare` without `configure`, with a
+  `ScannerCommandError` (`command`, `result`, `state`) and without effect. `disarm` does
+  nothing if the scanner is not armed. `configure(scanner, sequence)` does nothing if the same
+  configuration is active. `arm` throws while a trigger window is open, `startAcquisition`
+  while a robot is enabled. The scanner constructor throws if the controller does not reach
+  `SC_STANDBY`.
+- the state of a controller has a counter (`stateSeq`) and every change goes to
+  `stateChannel(scanner)`, which keeps the latest 64 changes.
+- a trigger window that ends with an error is ramped down before the trigger goes off (also
+  with `disarm` during a window). If the controller stops a window, e.g. after its deadline
+  (duration of the window plus `timeoutMargin`), the producer is interrupted and `runSequence`
+  throws an `AcquisitionAbortedException`; the `VirtualScannerController` then disarms the
+  scanner and reports `errorId` 1. `withArmedScanner` waits until the window is closed
+  (`awaitWindowClosed`).
+- a `RedPitayaDAQ` throws when a Red Pitaya reports lost data in a measurement; before, it
+  logged a warning.
 - fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
 
 ### DAQ interface: trigger windows (breaking for DAQ implementations)

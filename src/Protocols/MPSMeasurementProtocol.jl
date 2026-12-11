@@ -282,7 +282,6 @@ sinks!(buffer::MPSBuffer, sinks::Vector{SinkBuffer}) = sinks!(buffer.target, sin
 function cancel(protocol::MPSMeasurementProtocol)
   protocol.cancelled = true
   #put!(protocol.biChannel, OperationNotSupportedEvent(CancelEvent()))
-  # TODO stopTx and reconnect for pipeline and so on
 end
 
 function handleEvent(protocol::MPSMeasurementProtocol, event::DataQueryEvent)

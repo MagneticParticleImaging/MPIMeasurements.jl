@@ -1,31 +1,44 @@
 export VirtualScannerController
 
+"`errorId` of a `VirtualScannerController` after the deadline of a trigger window expired."
+const ERROR_ACQUISITION_TIMEOUT = 1
+
 """
     VirtualScannerController(; highPowerOnAtStartup = true, timeoutMargin = 10.0)
 
-Controller that switches the devices of the scanner itself: the AC power of the surveillance unit and the configured amplifiers in `arm` and `disarm`, the
-software trigger of the DAQ in `startAcquisition` and `finishAcquisition`. Leaving
-`SC_ACQUIRING` always switches the trigger off first.
+Controller that switches the devices of the scanner itself: the AC power of the surveillance
+unit and the configured amplifiers in `arm` and `disarm`, the software trigger of the DAQ in
+`startAcquisition` and `finishAcquisition`. It allows the transitions of the state machine of a
+scanner and refuses all others with a `ScannerCommandError`.
+
+Leaving `SC_ACQUIRING` switches the trigger off. Except for a regular `finishAcquisition`, the
+running sequence is ramped down before (`rampDown`; if that fails, the error is logged and the
+trigger is switched off without ramp). A trigger window that has not finished when its deadline
+expires (window duration plus `timeoutMargin` in s, see `acquisitionTimeout`) is stopped like
+a `disarm` to `SC_SYSTEM_ON`, with `errorId` $ERROR_ACQUISITION_TIMEOUT.
 
 `startup` goes through `SC_BOOTING` to `SC_STANDBY` and, with `highPowerOnAtStartup`, on to
-`SC_SYSTEM_ON`. `timeoutMargin` (in s) is added to the window duration for the deadline of a
-trigger window (`acquisitionTimeout`); the controller does not monitor the deadline.
-
-Without a scanner (before `attachScanner!`) or without the devices, the transitions only change
-the state.
+`SC_SYSTEM_ON`. Without a scanner (before `attachScanner!`) or without the devices, the
+transitions only change the state.
 """
 mutable struct VirtualScannerController <: ScannerController
-  @atomic state::ScannerState
-  errorId::Int
+  @atomic status::ScannerStatus
   config::Union{MeasurementConfig, Nothing}
+  # The software trigger may be on: set before switching it on, cleared once it is off
+  triggerOn::Bool
+  # Deadline of the running trigger window
+  deadline::Union{Timer, Nothing}
   const highPowerOnAtStartup::Bool
   const timeoutMargin::Float64
   # Held by every transition, also during slow device commands; `state` reads without it
   const lock::ReentrantLock
+  const stateChannel::Channel{ScannerStatus}
+  const window::TriggerWindow
   scanner::Union{MPIScanner, Nothing}
 
   function VirtualScannerController(; highPowerOnAtStartup::Bool = true, timeoutMargin::Real = 10.0)
-    return new(SC_UNKNOWN, 0, nothing, highPowerOnAtStartup, timeoutMargin, ReentrantLock(), nothing)
+    return new(ScannerStatus(SC_UNKNOWN, 0, 0), nothing, false, nothing, highPowerOnAtStartup, timeoutMargin,
+      ReentrantLock(), Channel{ScannerStatus}(STATE_CHANNEL_SIZE), TriggerWindow(), nothing)
   end
 end
 
@@ -37,20 +50,33 @@ function VirtualScannerController(params::Dict{String, Any})
   return VirtualScannerController(; (Symbol(key) => value for (key, value) in params)...)
 end
 
-state(c::VirtualScannerController) = @atomic c.state
-errorId(c::VirtualScannerController) = c.errorId
+status(c::VirtualScannerController) = @atomic c.status
+stateChannel(c::VirtualScannerController) = c.stateChannel
 activeConfig(c::VirtualScannerController) = c.config
 isConfigured(c::VirtualScannerController) = !isnothing(c.config)
 timeoutMargin(c::VirtualScannerController) = c.timeoutMargin * u"s"
 expectedTriggerSource(::VirtualScannerController) = :internal
 
-# Changes the state; leaving `SC_ACQUIRING` switches the trigger off first
-function setState!(c::VirtualScannerController, s::ScannerState)
-  if state(c) == SC_ACQUIRING && s != SC_ACQUIRING
-    daq = getDAQ(c)
-    isnothing(daq) || softwareTrigger!(daq, false)
+function Base.close(c::VirtualScannerController)
+  lock(c.lock) do
+    isnothing(c.deadline) || close(c.deadline)
+    c.deadline = nothing
   end
-  @atomic c.state = s
+  close(c.stateChannel)
+  return nothing
+end
+
+# Changes the state and publishes it; keeps the `errorId` unless a `reason` is given
+function setState!(c::VirtualScannerController, s::ScannerState; reason::Int = errorId(c))
+  next = ScannerStatus(s, stateSeq(c) + 1, reason)
+  @atomic c.status = next
+  publishStatus!(c.stateChannel, next)
+  return nothing
+end
+
+function requireState(c::VirtualScannerController, command::Symbol, allowed)
+  s = state(c)
+  s in allowed || throw(ScannerCommandError(command, 1, s, "Allowed in $(join(allowed, ", "))."))
   return nothing
 end
 
@@ -64,23 +90,57 @@ function startup(c::VirtualScannerController)
   return nothing
 end
 
-highPowerOn(c::VirtualScannerController) = lock(() -> setState!(c, SC_SYSTEM_ON), c.lock)
+function highPowerOn(c::VirtualScannerController)
+  lock(c.lock) do
+    requireState(c, :highPowerOn, (SC_STANDBY,))
+    setState!(c, SC_SYSTEM_ON)
+  end
+  return nothing
+end
 
 function highPowerOff(c::VirtualScannerController)
   lock(c.lock) do
-    state(c) in (SC_READY, SC_ACQUIRING) && disarm(c)
-    c.config = nothing
+    requireState(c, :highPowerOff, (SC_SYSTEM_ON, SC_PREPARED, SC_READY, SC_ACQUIRING))
+    try
+      disarm(c)
+    finally
+      c.config = nothing
+      setState!(c, SC_STANDBY)
+    end
+  end
+  return nothing
+end
+
+function prepare(c::VirtualScannerController)
+  lock(c.lock) do
+    requireState(c, :prepare, (SC_SYSTEM_ON,))
+    isConfigured(c) || throw(ScannerCommandError(:prepare, 9, state(c), "The measurement is not configured."))
+    setState!(c, SC_PREPARED)
+  end
+  return nothing
+end
+
+function unprepare(c::VirtualScannerController)
+  lock(c.lock) do
+    requireState(c, :unprepare, (SC_PREPARED,))
+    setState!(c, SC_SYSTEM_ON)
+  end
+  return nothing
+end
+
+function acknowledgeFault(c::VirtualScannerController)
+  lock(c.lock) do
+    requireState(c, :acknowledgeFault, (SC_FAULT,))
     setState!(c, SC_STANDBY)
   end
   return nothing
 end
 
-prepare(c::VirtualScannerController) = lock(() -> setState!(c, SC_PREPARED), c.lock)
-unprepare(c::VirtualScannerController) = lock(() -> setState!(c, SC_SYSTEM_ON), c.lock)
-acknowledgeFault(c::VirtualScannerController) = lock(() -> setState!(c, SC_STANDBY), c.lock)
-
 function _configure(c::VirtualScannerController, cfg::MeasurementConfig)
-  lock(() -> c.config = cfg, c.lock)
+  lock(c.lock) do
+    requireState(c, :configure, (SC_SYSTEM_ON,))
+    c.config = cfg
+  end
   return nothing
 end
 
@@ -109,8 +169,43 @@ function switchOffDevices(su, amps::Vector{<:Amplifier})
   return errors
 end
 
+# Switches the trigger off, with `ramp` after ramping down the running sequence, and stops the
+# deadline; returns the errors. A failed ramp-down is only logged.
+function triggerOff!(c::VirtualScannerController; ramp::Bool)
+  isnothing(c.deadline) || close(c.deadline)
+  c.deadline = nothing
+  daq = getDAQ(c)
+  errors = Exception[]
+  (isnothing(daq) || !c.triggerOn) && return errors
+  if ramp
+    try
+      rampDown(daq)
+    catch e
+      @error "Could not ramp down the sequence; the trigger is switched off without ramp" exception = (e, catch_backtrace())
+    end
+  end
+  try
+    softwareTrigger!(daq, false)
+    c.triggerOn = false
+  catch e
+    push!(errors, e)
+  end
+  return errors
+end
+
+# Ends a running trigger window with a ramp, switches off the devices and changes to `target`
+# with the `errorId` `reason`; throws the first error afterwards
+function shutdown!(c::VirtualScannerController, target::ScannerState; reason::Int = errorId(c))
+  errors = triggerOff!(c; ramp = state(c) == SC_ACQUIRING)
+  append!(errors, switchOffDevices(surveillanceUnit(c), configuredAmplifiers(c)))
+  setState!(c, target; reason)
+  throwFirst(errors, "Could not switch off a device of the scanner")
+end
+
 function _arm(c::VirtualScannerController)
   lock(c.lock) do
+    requireState(c, :arm, (SC_SYSTEM_ON, SC_PREPARED))
+    isConfigured(c) || throw(ScannerCommandError(:arm, 9, state(c), "The measurement is not configured."))
     su = surveillanceUnit(c)
     amps = configuredAmplifiers(c)
     try
@@ -122,43 +217,56 @@ function _arm(c::VirtualScannerController)
       end
       rethrow()
     end
-    setState!(c, SC_READY)
+    setState!(c, SC_READY; reason = 0)
   end
   return nothing
 end
 
 function _disarm(c::VirtualScannerController; target::ScannerState = SC_SYSTEM_ON)
   lock(c.lock) do
-    errors = Exception[]
-    try
-      state(c) == SC_ACQUIRING && setState!(c, SC_READY)
-    catch e
-      push!(errors, e)
-    end
-    append!(errors, switchOffDevices(surveillanceUnit(c), configuredAmplifiers(c)))
-    @atomic c.state = target
-    throwFirst(errors, "Could not switch off a device in `disarm`")
+    state(c) in (SC_READY, SC_ACQUIRING) || return
+    shutdown!(c, target)
   end
   return nothing
 end
 
 function _startAcquisition(c::VirtualScannerController, timeout)
   lock(c.lock) do
+    requireState(c, :startAcquisition, (SC_READY,))
     daq = getDAQ(c)
-    isnothing(daq) || softwareTrigger!(daq, true)
+    if !isnothing(daq)
+      c.triggerOn = true
+      softwareTrigger!(daq, true)
+    end
     setState!(c, SC_ACQUIRING)
+    seq = stateSeq(c)
+    isnothing(timeout) || (c.deadline = Timer(_ -> acquisitionDeadline(c, seq), ustrip(u"s", timeout)))
+    return seq
+  end
+end
+
+# Stops the trigger window that started with `seq` like a `disarm`, if it still runs when its
+# deadline expires
+function acquisitionDeadline(c::VirtualScannerController, seq::Int)
+  try
+    lock(c.lock) do
+      s = status(c)
+      (s.state == SC_ACQUIRING && s.seq == seq) || return
+      @warn "The trigger window did not end within its deadline; the scanner is disarmed."
+      shutdown!(c, SC_SYSTEM_ON; reason = ERROR_ACQUISITION_TIMEOUT)
+    end
+  catch e
+    @error "Could not stop the trigger window after its deadline" exception = (e, catch_backtrace())
   end
   return nothing
 end
 
 function _finishAcquisition(c::VirtualScannerController; aborted::Bool = false)
   lock(c.lock) do
-    if state(c) == SC_ACQUIRING
-      setState!(c, SC_READY)
-    else
-      daq = getDAQ(c)
-      isnothing(daq) || softwareTrigger!(daq, false)
-    end
+    acquiring = state(c) == SC_ACQUIRING
+    errors = triggerOff!(c; ramp = aborted && acquiring)
+    acquiring && setState!(c, SC_READY)
+    throwFirst(errors, "Could not switch off the trigger")
+    return acquiring
   end
-  return nothing
 end

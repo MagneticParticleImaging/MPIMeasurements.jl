@@ -54,6 +54,16 @@ end
       return txCont
     end
     sequence() = sequenceFromTOML(sequenceFixture("SimulatedControlSequence.toml"))
+    # The control steps are trigger windows of the armed scanner
+    function armed(f)
+      configure(simulatedScanner, sequence())
+      arm(simulatedScanner)
+      try
+        return f()
+      finally
+        disarm(simulatedScanner)
+      end
+    end
     numSteps(logs) = count(log -> startswith(string(log.message), "CONTROL STEP"), logs)
     controlledComponent(cont) = components(first(periodicElectricalTxChannels(MPIMeasurements.getControlResult(cont))))[1]
     # The control loop runs trigger windows of the scanner controller and switches no devices
@@ -68,7 +78,7 @@ end
     @test MPIMeasurements.getRequiredAmplifiers(txCont, sequence()) == [amp]
 
     @testset "Converges" begin
-      logs, cont = collect_test_logs(() -> controlTx(txCont, sequence()))
+      logs, cont = armed(() -> collect_test_logs(() -> controlTx(txCont, sequence())))
       @test cont isa MPIMeasurements.CrossCouplingControlSequence
       @test numSteps(logs) == 2
       # Forward calibration: 5 mT × 0.1 V/mT = 0.5 V
@@ -80,7 +90,7 @@ end
     end
 
     @testset "Second control starts from the cached calibration" begin
-      logs, cont = collect_test_logs(() -> controlTx(txCont, sequence()))
+      logs, cont = armed(() -> collect_test_logs(() -> controlTx(txCont, sequence())))
       @test numSteps(logs) == 1
       @test controlledComponent(cont).amplitude[1] ≈ 0.492534u"V" rtol = 1e-5
       devicesReleased()
@@ -88,7 +98,7 @@ end
 
     @testset "Too few control steps" begin
       txCont = newTxCont(maxControlSteps = 1)
-      @test_throws "could not reach a stable field after 1 steps" collect_test_logs(() -> controlTx(txCont, sequence()))
+      @test_throws "could not reach a stable field after 1 steps" armed(() -> collect_test_logs(() -> controlTx(txCont, sequence())))
       @test isempty(txCont.controlResults)
       devicesReleased()
     end
@@ -97,7 +107,7 @@ end
       # 12 mT × 0.1 V/mT exceeds the limit of 1 V of tx_main
       dict = loadFixtureDict("SimulatedControlSequence.toml")
       dict["Fields"]["df"]["tx_main"]["c1"]["amplitude"] = ["0.012T"]
-      @test_throws "Initial guess for the controller already exceeds" collect_test_logs(() -> controlTx(newTxCont(), sequenceFromDict(dict)))
+      @test_throws "Initial guess for the controller already exceeds" armed(() -> collect_test_logs(() -> controlTx(newTxCont(), sequenceFromDict(dict))))
       @test !amp.state
     end
   end

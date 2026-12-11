@@ -1,6 +1,38 @@
 export MeasurementConfig, startup, highPowerOn, highPowerOff, configure, isConfigured, activeConfig,
   prepare, unprepare, arm, disarm, startAcquisition, finishAcquisition, acknowledgeFault, errorId,
-  waitForState, attachController!, attachScanner!, runSequence
+  stateSeq, stateChannel, waitForState, awaitWindowClosed, attachController!, attachScanner!,
+  runSequence, ScannerCommandError, AcquisitionAbortedException
+
+"""
+    ScannerCommandError(command, result, state, message)
+
+The controller refused `command` (e.g. `:arm`) without effect. `result` gives the reason: `1`
+transition not allowed in this state, `2` interlock open, `3` invalid parameter, `4` unknown
+command, `6` device not ready, `7` blocked by a rule of the controller, `8` the sender does not
+own the controller, `9` not configured, `10` device communication failed, `11` a shutdown is
+running. `state` is the state after the refusal.
+"""
+struct ScannerCommandError <: Exception
+  command::Symbol
+  result::Int
+  state::ScannerState
+  message::String
+end
+Base.showerror(io::IO, e::ScannerCommandError) =
+  print(io, "ScannerCommandError: `$(e.command)` refused in state $(e.state) (result $(e.result)): $(e.message)")
+
+"""
+    AcquisitionAbortedException(errorId)
+
+A trigger window ended without its own `finishAcquisition`: the controller stopped it (e.g. its
+deadline expired) or the scanner was disarmed while the window ran. `errorId` is the reason the
+controller reports, `0` for a `disarm`.
+"""
+struct AcquisitionAbortedException <: Exception
+  errorId::Int
+end
+Base.showerror(io::IO, e::AcquisitionAbortedException) =
+  print(io, "AcquisitionAbortedException: the scanner stopped the trigger window (error ID $(e.errorId))")
 
 """
     MeasurementConfig(scanner, sequence)
@@ -72,6 +104,58 @@ Base.close(c::ScannerController) = nothing
 scanner(c::ScannerController) = c.scanner
 getDAQ(c::ScannerController) = isnothing(scanner(c)) ? nothing : getDAQ(scanner(c))
 
+state(c::ScannerController) = status(c).state
+"Counter of the state of `c`; it increases with every change of state."
+stateSeq(c::ScannerController) = status(c).seq
+"Reason of the last shutdown of `c` without a command, `0` for none."
+errorId(c::ScannerController) = status(c).errorId
+
+const STATE_CHANNEL_SIZE = 64
+
+"""
+    stateChannel(controller)
+
+Channel with every change of the `ScannerStatus` of `controller`. It holds the latest
+$STATE_CHANNEL_SIZE changes; when it is full, the oldest one is dropped.
+"""
+function stateChannel end
+
+# Puts `s` into `channel`; drops the oldest entry if the channel is full, so that a change of
+# state never blocks
+function publishStatus!(channel::Channel{ScannerStatus}, s::ScannerStatus)
+  lock(channel) do
+    isopen(channel) || return
+    Base.n_avail(channel) >= STATE_CHANNEL_SIZE && take!(channel)
+    put!(channel, s)
+  end
+  return nothing
+end
+
+windowOpen(c::ScannerController) = @atomic c.window.open
+
+# Only one trigger window at a time
+function openWindow!(c::ScannerController)
+  (@atomicreplace c.window.open false => true).success ||
+    throw(IllegalStateException("Another trigger window of the scanner is open."))
+  return nothing
+end
+closeWindow!(c::ScannerController) = (@atomic c.window.open = false; nothing)
+
+# Whether the last trigger window ended without its own `finishAcquisition`
+windowAborted(c::ScannerController) = !(@atomic c.window.finished)
+
+"""
+    awaitWindowClosed(controller; timeout = Second(10))
+    awaitWindowClosed(scanner; timeout = Second(10))
+
+Waits until no trigger window is open; throws if one is still open after `timeout`.
+"""
+function awaitWindowClosed(c::ScannerController; timeout::Period = Second(10))
+  seconds = Dates.value(convert(Millisecond, timeout)) / 1000
+  timedwait(() -> !windowOpen(c), seconds; pollint = 0.01) == :ok && return nothing
+  error("A trigger window of the scanner is still open after $timeout.")
+end
+
 """
     acquisitionTimeout(controller)
 
@@ -95,14 +179,17 @@ configure(c::ScannerController, cfg::MeasurementConfig) = _configure(c, cfg)
     arm(controller)
 
 Disables the robots, then switches on the power and the configured amplifiers (`SC_READY`). If
-that fails, the robots are enabled again.
+that fails, the robots are enabled again. Throws an `IllegalStateException` while a trigger
+window is open.
 """
 function arm(c::ScannerController)
+  windowOpen(c) && throw(IllegalStateException("A trigger window is still open: the previous measurement still cleans up."))
   _disableRobots(c)
   try
     _arm(c)
   catch
-    _enableRobots(c)
+    # A refused `arm` of an armed scanner keeps the robots disabled
+    atLeast(state(c), SC_READY) || _enableRobots(c)
     rethrow()
   end
   return nothing
@@ -111,12 +198,18 @@ end
 """
     disarm(controller; target = SC_SYSTEM_ON)
 
-Switches off the amplifiers and the power and changes to `target`, then enables the robots.
-Every device is switched off even if another one fails; the first error is thrown afterwards.
+Ends a running trigger window with a ramp, switches off the amplifiers and the power and changes
+to `target` (`SC_SYSTEM_ON` or `SC_PREPARED`), then enables the robots. Every device is switched
+off even if another one fails; the first error is thrown afterwards. Does nothing but enable
+the robots if the scanner is not armed, and throws an `IllegalStateException` in `SC_UNKNOWN`,
+where the shutdown cannot be confirmed.
 """
 function disarm(c::ScannerController; target::ScannerState = SC_SYSTEM_ON)
+  target in (SC_SYSTEM_ON, SC_PREPARED) || throw(ArgumentError("`disarm` changes to SC_SYSTEM_ON or SC_PREPARED, not to $target."))
   try
-    _disarm(c; target)
+    s = state(c)
+    s == SC_UNKNOWN && throw(IllegalStateException("The state of the scanner is unknown; its shutdown cannot be confirmed."))
+    s in (SC_READY, SC_ACQUIRING) && _disarm(c; target)
   finally
     _enableRobots(c)
   end
@@ -126,34 +219,40 @@ end
 """
     startAcquisition(controller)
 
-Starts a trigger window: puts the DAQ into acquisition mode, switches off the temperature
-control and switches the trigger on (`SC_ACQUIRING`). If that fails, `finishAcquisition` with
-`aborted = true` leaves the trigger off.
+Starts a trigger window in `SC_READY`: puts the DAQ into acquisition mode, switches off the
+temperature control and switches the trigger on (`SC_ACQUIRING`). Returns the `stateSeq` of
+`SC_ACQUIRING`. Throws an `IllegalStateException` if a robot is enabled. If switching on fails,
+`finishAcquisition` with `aborted = true` leaves the trigger off.
 """
 function startAcquisition(c::ScannerController)
+  s = state(c)
+  s == SC_READY || throw(ScannerCommandError(:startAcquisition, 1, s, "A trigger window starts only in SC_READY."))
+  _robotsDisabled(c) || throw(IllegalStateException("A robot is enabled; no trigger window starts while a robot can move."))
   daq = getDAQ(c)
   timeout = acquisitionTimeout(c)
+  @atomic c.window.finished = false
   isnothing(daq) || enterAcquisitionMode(daq)
   try
     _disableTemperatureControl(c)
-    _startAcquisition(c, timeout)
+    return _startAcquisition(c, timeout)
   catch
     finishAcquisition(c; aborted = true)
     rethrow()
   end
-  return nothing
 end
 
 """
     finishAcquisition(controller; aborted = false)
 
-Ends a trigger window in any state: switches the trigger off (`SC_ACQUIRING` → `SC_READY`), then
-puts the DAQ into configuration mode. After a regular window the temperature control is
-switched on again; after an aborted one it stays off.
+Ends a trigger window in any state: switches the trigger off (`SC_ACQUIRING` → `SC_READY`), with
+`aborted` after ramping down the running sequence, then puts the DAQ into configuration mode.
+After a regular window the temperature control is switched on again; after an aborted one it
+stays off.
 """
 function finishAcquisition(c::ScannerController; aborted::Bool = false)
   try
-    _finishAcquisition(c; aborted)
+    finished = _finishAcquisition(c; aborted)
+    @atomic c.window.finished = finished
   finally
     try
       daq = getDAQ(c)
@@ -173,18 +272,70 @@ One trigger window: `startAcquisition`, then `f()` while the sequence of the las
 then wait for the end of the sequence (ramps included) and `finishAcquisition`. Returns the
 result of `f`. If `f` fails, the window ends with `finishAcquisition(controller; aborted =
 true)` without waiting for the end of the sequence, and the error is thrown.
+
+If the controller stops the window (e.g. its deadline expired, or `disarm` from another task),
+the producer of the DAQ is interrupted (`interruptProducer`) and an
+`AcquisitionAbortedException` is thrown, also when all data was read already.
 """
 function runSequence(f, c::ScannerController)
   daq = getDAQ(c)
-  startAcquisition(c)
-  completed = false
+  openWindow!(c)
+  started = false
   try
-    result = f()
-    isnothing(daq) || waitForSequenceEnd(daq)
-    completed = true
+    seqStart = startAcquisition(c)
+    started = true
+    completed = false
+    result = try
+      r = watchAcquisition(c, seqStart, () -> isnothing(daq) || interruptProducer(daq)) do
+        x = f()
+        isnothing(daq) || waitForSequenceEnd(daq)
+        x
+      end
+      completed = true
+      r
+    finally
+      finishAcquisition(c; aborted = !completed)
+    end
+    windowAborted(c) && throw(AcquisitionAbortedException(errorId(c)))
     return result
+  catch e
+    if started && windowAborted(c) && !(e isa AcquisitionAbortedException)
+      # Errors of `f` after the controller stopped the window follow from the interrupted producer
+      @debug "Error in the trigger window that the controller stopped" exception = e
+      throw(AcquisitionAbortedException(errorId(c)))
+    end
+    rethrow()
   finally
-    finishAcquisition(c; aborted = !completed)
+    closeWindow!(c)
+  end
+end
+
+# Runs `f` and calls `interrupt` once the state of `c` changes after `seqStart` to a state other
+# than `SC_ACQUIRING`. Waits for a newer `stateSeq` instead of a change of state, so that a short
+# state in between cannot be missed.
+function watchAcquisition(f, c::ScannerController, seqStart::Integer, interrupt)
+  done = Threads.Atomic{Bool}(false)
+  watcher = Threads.@spawn begin
+    while !done[]
+      s = status(c)
+      if s.seq > seqStart
+        if s.state != SC_ACQUIRING
+          try
+            interrupt()
+          catch e
+            @error "Could not interrupt the producer of a stopped trigger window" exception = (e, catch_backtrace())
+          end
+        end
+        break
+      end
+      sleep(0.01)
+    end
+  end
+  try
+    return f()
+  finally
+    done[] = true
+    wait(watcher)
   end
 end
 
@@ -245,6 +396,9 @@ function _enableRobots(c::ScannerController)
   throwFirst(errors, "Could not enable a robot")
 end
 
+# Whether no robot of the scanner can move
+_robotsDisabled(c::ScannerController) = isnothing(scanner(c)) || all(robot -> state(robot) ∉ (READY, MOVING), getRobots(scanner(c)))
+
 function _disableTemperatureControl(c::ScannerController)
   isnothing(scanner(c)) && return
   tempControl = getTemperatureController(scanner(c))
@@ -268,7 +422,10 @@ end
 
 # The state functions of a scanner delegate to its controller
 state(scanner::MPIScanner) = state(scanner.controller)
+stateSeq(scanner::MPIScanner) = stateSeq(scanner.controller)
 errorId(scanner::MPIScanner) = errorId(scanner.controller)
+stateChannel(scanner::MPIScanner) = stateChannel(scanner.controller)
+awaitWindowClosed(scanner::MPIScanner; timeout::Period = Second(10)) = awaitWindowClosed(scanner.controller; timeout)
 startup(scanner::MPIScanner) = startup(scanner.controller)
 highPowerOn(scanner::MPIScanner) = highPowerOn(scanner.controller)
 highPowerOff(scanner::MPIScanner) = highPowerOff(scanner.controller)
@@ -286,9 +443,25 @@ acknowledgeFault(scanner::MPIScanner) = acknowledgeFault(scanner.controller)
     configure(scanner, sequence)
 
 Configures the controller of `scanner` for a measurement of `sequence` (the target sequence of
-the user, with nominal field strengths): selects the amplifiers that `arm` switches on.
+the user, with nominal field strengths): selects the amplifiers that `arm` switches on. Does
+nothing if the same `MeasurementConfig` is active already; otherwise only allowed in
+`SC_SYSTEM_ON`.
 """
-configure(scanner::MPIScanner, sequence::Sequence) = configure(scanner.controller, MeasurementConfig(scanner, sequence))
+function configure(scanner::MPIScanner, sequence::Sequence)
+  validateSequence(scanner, sequence)
+  cfg = MeasurementConfig(scanner, sequence)
+  c = scanner.controller
+  isConfigured(c) && activeConfig(c) == cfg && return nothing
+  return configure(c, cfg)
+end
+
+"""
+    validateSequence(scanner, sequence)
+
+Checks `sequence` against the limits of `scanner` before a measurement. It checks nothing yet;
+the limits of the coils are not defined.
+"""
+validateSequence(scanner::MPIScanner, sequence::Sequence) = nothing
 
 """
     waitForState(scanner, s; timeout = Second(30))

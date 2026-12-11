@@ -45,9 +45,11 @@ window runs these steps:
 The scanner controller runs these steps (`runSequence`); a new DAQ only implements the hooks.
 
 A trigger window can end early, for example when the user cancels the measurement. Then the
-framework calls [`MPIMeasurements.rampDown`](@ref) to ramp the fields down, stops a producer
-that is still reading with [`MPIMeasurements.interruptProducer`](@ref), removes the trigger and
-calls `enterConfigurationMode`. After that, the next `setup` and trigger window must work again.
+framework calls [`MPIMeasurements.rampDown`](@ref) to ramp the fields down and removes the
+trigger. If the window was stopped from outside of its producer (e.g. by `disarm` or the
+deadline of the window), it stops the producer with
+[`MPIMeasurements.interruptProducer`](@ref). Then it calls `enterConfigurationMode`. After that,
+the next `setup` and trigger window must work again.
 
 ### Software and external trigger
 

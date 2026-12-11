@@ -258,7 +258,10 @@ mutable struct MPIScanner
     devices = nothing
     try
       startup(controller)
-      devices = initiateDevices(configDir, params["Devices"]; robust, controller)
+      s = state(controller)
+      atLeast(s, SC_STANDBY) || throw(ScannerConfigurationError(
+        "The controller of the scanner `$name` is in the state $s (error ID $(errorId(controller))) instead of SC_STANDBY after its startup. Remove the cause, acknowledge the fault at the controller and create the scanner again."))
+      devices =initiateDevices(configDir, params["Devices"]; robust, controller)
       scanner = new(name, joinpath(configDir, "Scanner.toml"), generalParams, controller, devices)
       attachScanner!(controller, scanner)
       return scanner

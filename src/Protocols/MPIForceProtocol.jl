@@ -109,10 +109,7 @@ function performExperiment(protocol::MPIForceProtocol)
       runSequence(protocol.scanner) do
         while currentSample(daq) < timing.finish
           handleEvents(protocol)
-          if protocol.cancelled || protocol.stopped
-            rampDown(daq)
-            throw(CancelException())
-          end
+          (protocol.cancelled || protocol.stopped) && throw(CancelException())
         end
       end
     end

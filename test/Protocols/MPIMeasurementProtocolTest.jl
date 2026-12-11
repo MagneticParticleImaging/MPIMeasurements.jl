@@ -95,8 +95,10 @@
       @test request(user, CancelEvent()) == OperationSuccessfulEvent(CancelEvent())
       @test executionEnded(protocol)
     end
-    # The producer ends the sequence
-    @test timedwait(() -> istaskdone(protocol.seqMeasState.producer), 30.0) == :ok
+    # The cancel ramps the window down and stops the producer before the protocol ends
+    producer = protocol.seqMeasState.producer
+    @test timedwait(() -> istaskdone(producer), 1.0) == :ok
+    @test producer.exception isa AcquisitionAbortedException
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     setDAQParams!(daq; frameDelay = 0.0u"s")
   end

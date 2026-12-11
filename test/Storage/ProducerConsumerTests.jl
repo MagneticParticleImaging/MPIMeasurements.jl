@@ -56,7 +56,7 @@ end
     # A failing buffer ends the window instead of blocking the producer
     struct FailingBuffer <: MPIMeasurements.SinkBuffer end
     Base.push!(::FailingBuffer, frames) = error("the buffer failed")
-    @test_throws TaskFailedException runSequence(FailingBuffer(), simulatedScanner)
+    @test_throws TaskFailedException withArmedScanner(() -> runSequence(FailingBuffer(), simulatedScanner), protocol, sequence)
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
   end
   close(simulatedScanner)

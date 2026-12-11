@@ -975,7 +975,7 @@ function push!(buffer::RedPitayaAsyncBuffer, chunk)
   end
   for (i, p) in enumerate(perfs)
     if p.status.overwritten || p.status.corrupted
-        @warn "RedPitaya $i lost data"
+      error("Red Pitaya $i of the DAQ `$(deviceID(buffer.daq))` lost data (overwritten: $(p.status.overwritten), corrupted: $(p.status.corrupted)).")
     end
     if p.status.stepsLost
       @warn "RedPitaya $i lost sequence steps"
