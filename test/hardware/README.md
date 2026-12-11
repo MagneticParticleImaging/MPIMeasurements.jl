@@ -59,10 +59,11 @@ configuration.
    the stored file has all frames, 10 of them background frames, finite and not only zero values,
    and one temperature per frame.
 2. **`MPIMeasurement` cancelled** halfway through the foreground measurement: the cancel is
-   acknowledged and the protocol ends. `MPIMeasurementProtocol` does not stop the running
-   sequence: the outputs run to the end of the window and ramp down, and `producerTime` is about the
-   remaining window time. Afterwards no sequence is running. A warning reports a measurement that
-   ended before the cancel.
+   acknowledged and the protocol ends at once. The scanner ramps the running sequence down
+   (`rampDown`) before the trigger goes off, and the producer is stopped: on the oscilloscope the
+   outputs ramp down early, `producerTime` is short, and `istaskfailed(producer)` is `true` (an
+   `AcquisitionAbortedException`). Afterwards no sequence is running. A warning reports a
+   measurement that ended before the cancel.
 3. **`MPIMeasurement` after the cancel:** as 1; on the oscilloscope a normal sequence.
 4. **`ContinousMeasurement`:** at least three measurements, foreground data available, cancel.
    As in 2, the script waits for the sequence of the cancelled measurement to end.
