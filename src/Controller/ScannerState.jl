@@ -73,6 +73,7 @@ Every subtype has the fields `scanner` (`nothing` until `attachScanner!`) and `w
 `_startAcquisition` and `_finishAcquisition`, and a constructor from the `[Controller]` section
 of the scanner configuration (a `Dict` without the key `type`). Every backend function checks
 the state it starts from and throws a `ScannerCommandError` without effect if the transition is
-not allowed; `_disarm` does nothing if the scanner is not armed.
+not allowed; `_disarm` does nothing if the scanner is not armed. A controller that can restart
+the hardware of a DAQ also implements `resetDAQ`.
 """
 abstract type ScannerController end

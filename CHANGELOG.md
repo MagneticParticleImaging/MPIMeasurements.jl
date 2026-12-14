@@ -179,8 +179,11 @@
 
 ### Improvements to RedPitayaDAQ
 - the DAQ retries the connection to its Red Pitayas for `connectTimeout` (new parameter, default
-  60 s) before it restarts them through the surveillance unit, and again after the restart; Red
-  Pitayas that are still booting no longer cause a restart. Fixes in the restart: it waits
+  60 s) before it restarts them, and again after the restart; Red Pitayas that are still booting
+  no longer cause a restart. The controller of the scanner restarts them
+  (`resetDAQ(controller, daq)`); the `VirtualScannerController` does so through the surveillance
+  unit among the dependencies of the DAQ, as before. A DAQ without a controller is not
+  restarted. Fixes in the restart: it waits
   `resetWaittime` (before, it failed) and keeps the configured `triggerMode`.
 - added ramp time optimization feature which can be enabled in the Scanner.toml, this can optimize (i.e. reduce) the step size of a RedPitaya sequence to waste less time during the ramping phase, since before a minimum of one step was at least used for ramping, even though it might be shorter
 

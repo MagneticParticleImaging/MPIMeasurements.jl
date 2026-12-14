@@ -16,7 +16,7 @@ Base.@kwdef mutable struct RedPitayaDAQParams <: DAQParams
   triggerMode::RedPitayaDAQServer.ClusterTriggerSetup = ALL_INTERNAL
   "Time to wait after a reset has been issued."
   resetWaittime::typeof(1.0u"s") = 45u"s"
-  "Time in which the connection to the Red Pitayas is retried, before a restart through the surveillance unit and after it. Red Pitayas that are still booting do not cause a restart."
+  "Time in which the connection to the Red Pitayas is retried, before a restart (`resetDAQ` of the controller) and after it. Red Pitayas that are still booting do not cause a restart."
   connectTimeout::typeof(1.0u"s") = 60u"s"
   rampingMode::RampingMode = HOLD
   rampingFraction::Float32 = 1.0
@@ -115,7 +115,11 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
   counterTriggerRequested::Bool = false
   "Set by `enterAcquisitionMode`, reset by `enterConfigurationMode`."
   acquisitionMode::Bool = false
+  "Controller of the scanner, which restarts the Red Pitayas"
+  controller::Union{ScannerController, Nothing} = nothing
 end
+
+attachController!(daq::RedPitayaDAQ, c::ScannerController) = (daq.controller = c; nothing)
 
 function _init(daq::RedPitayaDAQ)
   # With an external trigger, the FPGA bypasses the counter trigger
@@ -136,13 +140,12 @@ function _init(daq::RedPitayaDAQ)
   daq.rpc = try
     connectCluster(daq)
   catch
-    su = hasDependency(daq, SurveillanceUnit) ? dependency(daq, SurveillanceUnit) : nothing
-    if isnothing(su) || !hasResetDAQ(su)
-      @error "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout), and the DAQ has no surveillance unit that can restart them."
+    if isnothing(daq.controller) || !resetDAQ(daq.controller, daq)
+      @error "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout), and the controller of the scanner cannot restart them."
       rethrow()
     end
-    @info "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout); they are restarted ($(daq.params.resetWaittime) waiting time)."
-    resetDAQ(su)
+    @info "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout) and were restarted; waiting $(daq.params.resetWaittime)."
+
     sleep(ustrip(u"s", daq.params.resetWaittime))
     connectCluster(daq)
   end

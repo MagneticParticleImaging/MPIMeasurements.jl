@@ -18,7 +18,8 @@ expires (window duration plus `timeoutMargin` in s, see `acquisitionTimeout`) is
 a `disarm` to `SC_SYSTEM_ON`, with `errorId` $ERROR_ACQUISITION_TIMEOUT.
 
 `startup` goes through `SC_BOOTING` to `SC_STANDBY` and, with `highPowerOnAtStartup`, on to
-`SC_SYSTEM_ON`. Without a scanner (before `attachScanner!`) or without the devices, the
+`SC_SYSTEM_ON`. A DAQ is restarted (`resetDAQ`) by the surveillance unit among its dependencies, if
+that unit can restart it. Without a scanner (before `attachScanner!`) or without the devices, the
 transitions only change the state.
 """
 mutable struct VirtualScannerController <: ScannerController
@@ -56,6 +57,14 @@ activeConfig(c::VirtualScannerController) = c.config
 isConfigured(c::VirtualScannerController) = !isnothing(c.config)
 timeoutMargin(c::VirtualScannerController) = c.timeoutMargin * u"s"
 expectedTriggerSource(::VirtualScannerController) = :internal
+
+function resetDAQ(::VirtualScannerController, daq::Device)
+  hasDependency(daq, SurveillanceUnit) || return false
+  su = dependency(daq, SurveillanceUnit)
+  hasResetDAQ(su) || return false
+  resetDAQ(su)
+  return true
+end
 
 function Base.close(c::VirtualScannerController)
   lock(c.lock) do

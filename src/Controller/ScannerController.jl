@@ -101,6 +101,14 @@ end
 
 Base.close(c::ScannerController) = nothing
 
+"""
+    resetDAQ(controller, daq) -> Bool
+
+Restarts the hardware of `daq` (switches its power off and on) and returns `true` once the restart
+has been issued; the DAQ boots afterwards. Returns `false` if `controller` cannot restart it.
+"""
+resetDAQ(::ScannerController, ::Device) = false
+
 scanner(c::ScannerController) = c.scanner
 getDAQ(c::ScannerController) = isnothing(scanner(c)) ? nothing : getDAQ(scanner(c))
 
