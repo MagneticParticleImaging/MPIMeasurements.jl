@@ -10,6 +10,7 @@
       @test_throws MPIMeasurements.ScannerConfigurationError MPIScanner("TestBrokenDeviceMissingPresent")
       @test_throws MPIMeasurements.ScannerConfigurationError MPIScanner("TestBrokenDeviceMissingParams")
       @test_throws MPIMeasurements.ScannerConfigurationError MPIScanner("TestBrokenDeviceMissingConfigFile")
+      @test_throws "missing the required fields controller" MPIScanner("TestBrokenDeviceMissingController")
     end
 
     @testset "Unknown device type" begin

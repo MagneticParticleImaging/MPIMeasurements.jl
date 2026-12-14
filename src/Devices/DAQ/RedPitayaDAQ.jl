@@ -115,11 +115,7 @@ Base.@kwdef mutable struct RedPitayaDAQ <: AbstractDAQ
   counterTriggerRequested::Bool = false
   "Set by `enterAcquisitionMode`, reset by `enterConfigurationMode`."
   acquisitionMode::Bool = false
-  "Controller of the scanner, which restarts the Red Pitayas"
-  controller::Union{ScannerController, Nothing} = nothing
 end
-
-attachController!(daq::RedPitayaDAQ, c::ScannerController) = (daq.controller = c; nothing)
 
 function _init(daq::RedPitayaDAQ)
   # With an external trigger, the FPGA bypasses the counter trigger
@@ -140,12 +136,12 @@ function _init(daq::RedPitayaDAQ)
   daq.rpc = try
     connectCluster(daq)
   catch
-    if isnothing(daq.controller) || !resetDAQ(daq.controller, daq)
+    c = controller(daq)
+    if isnothing(c) || !resetDAQ(c, daq)
       @error "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout), and the controller of the scanner cannot restart them."
       rethrow()
     end
     @info "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout) and were restarted; waiting $(daq.params.resetWaittime)."
-
     sleep(ustrip(u"s", daq.params.resetWaittime))
     connectCluster(daq)
   end

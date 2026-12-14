@@ -1,6 +1,6 @@
 export MeasurementConfig, startup, highPowerOn, highPowerOff, configure, isConfigured, activeConfig,
   prepare, unprepare, arm, disarm, startAcquisition, finishAcquisition, acknowledgeFault, errorId,
-  stateSeq, stateChannel, waitForState, awaitWindowClosed, attachController!, attachScanner!,
+  stateSeq, stateChannel, waitForState, awaitWindowClosed, attachScanner!,
   runSequence, ScannerCommandError, AcquisitionAbortedException
 
 """
@@ -74,14 +74,6 @@ function createController(params::Dict{String, Any})
   isnothing(T) && throw(ScannerConfigurationError("The controller type `$typeName` is unknown. Maybe the type is defined in another package that needs to be loaded first?"))
   return T(p)
 end
-
-"""
-    attachController!(device, controller)
-
-Called for every device of a scanner after its construction and before `checkDependencies`
-and `init`. Devices that use the controller add a method.
-"""
-attachController!(device::Device, controller::ScannerController) = nothing
 
 """
     attachScanner!(controller, scanner)

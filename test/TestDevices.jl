@@ -6,7 +6,7 @@
   export TestEnum, FOO, BAR
   export TestDeviceParams, TestDevice, TestDependencyDeviceParams, TestDependencyDevice, TestDeviceBParams, TestDeviceB
   export TestMissingIDDevice, TestMissingParamsDevice, TestMissingOptionalDevice, TestMissingPresentDevice,
-    TestMissingDependencyDevice, TestMissingConfigFileDevice
+    TestMissingDependencyDevice, TestMissingConfigFileDevice, TestMissingControllerDevice
   export TestFailingAmplifierParams, TestFailingAmplifier, TestTemperatureControllerParams, TestTemperatureController
 
   @enum TestEnum begin
@@ -59,6 +59,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -88,6 +90,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -117,6 +121,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -142,6 +148,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -159,6 +167,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -176,6 +186,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -193,6 +205,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -210,6 +224,8 @@
     #dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -227,6 +243,27 @@
     dependencies::Dict{String, Union{Device, Missing}}
     #"Path of the config used to create the device (either Scanner.toml or Device.toml)"
     #configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
+
+    initRan::Bool = false
+  end
+
+  Base.@kwdef mutable struct TestMissingControllerDevice <: Device
+    "Unique device ID for this device as defined in the configuration."
+    deviceID::String
+    "Parameter struct for this devices read from the configuration."
+    params::TestDeviceParams
+    "Flag if the device is optional."
+  	optional::Bool = false
+    "Flag if the device is present."
+    present::Bool = false
+    "Vector of dependencies for this device."
+    dependencies::Dict{String, Union{Device, Missing}}
+    "Path of the config used to create the device (either Scanner.toml or Device.toml)"
+    configFile::Union{String, Nothing} = nothing
+    #"Controller of the scanner the device belongs to."
+    #controller::Union{ScannerController, Nothing} = nothing
 
     initRan::Bool = false
   end
@@ -250,6 +287,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     turnOffCalls::Int = 0
   end
@@ -280,6 +319,8 @@
     dependencies::Dict{String, Union{Device, Missing}}
     "Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    "Controller of the scanner the device belongs to."
+    controller::Union{ScannerController, Nothing} = nothing
 
     controlEnabled::Bool = true
   end

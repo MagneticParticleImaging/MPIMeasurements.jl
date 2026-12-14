@@ -17,7 +17,9 @@
 - `arm` disables the robots before it switches on the power, `disarm` enables them again;
   `disarm` switches off every device even if one fails and then throws the first error. The
   temperature control is off during a trigger window and stays off after an aborted one.
-- devices can use the controller by adding a method to `attachController!(device, controller)`.
+- every device has the controller of its scanner in the new field `controller` of
+  `@add_device_fields` (`controller(device)`; `nothing` for a device created without a scanner).
+  Breaking: a device type with an own field `controller` must drop it.
 - the scanner refuses a DAQ whose trigger source (`triggerSource`) differs from the one its
   controller expects (`:internal` for the `VirtualScannerController`).
 - `runSequence(f, scanner)` runs one trigger window (`startAcquisition`, `f()`, end of the
@@ -35,7 +37,7 @@
 - breaking: `controlTx` runs each control step as a trigger window of the scanner controller
   (`runSequence`) and no longer switches the surveillance unit, the temperature control or the
   amplifiers; the scanner must be armed around it (`withArmedScanner`). A `TxDAQController`
-  gets the controller of its scanner through `attachController!`. The protocols control the
+  uses the controller of its scanner (`controller(txCont)`). The protocols control the
   fields after arming the scanner.
 - breaking: the robot-based protocols (`RobotBasedSystemMatrixProtocol`,
   `RobotBasedMagneticFieldStaticProtocol`, `RobotBasedTDesignFieldProtocol`) arm the scanner

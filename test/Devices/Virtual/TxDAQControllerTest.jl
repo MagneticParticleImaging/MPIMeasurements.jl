@@ -49,9 +49,7 @@ end
     function newTxCont(; kwargs...)
       params = TxDAQControllerParams(; phaseAccuracy = 0.5u"°", relativeAmplitudeAccuracy = 0.01, kwargs...)
       deps = Dict{String, Union{Device, Missing}}("daq" => daq, "su" => su, "amp" => amp, "tempControl" => tempControl)
-      txCont = TxDAQController(deviceID = "txCont", params = params, dependencies = deps)
-      attachController!(txCont, simulatedScanner.controller)
-      return txCont
+      return TxDAQController(deviceID = "txCont", params = params, dependencies = deps, controller = simulatedScanner.controller)
     end
     sequence() = sequenceFromTOML(sequenceFixture("SimulatedControlSequence.toml"))
     # The control steps are trigger windows of the armed scanner

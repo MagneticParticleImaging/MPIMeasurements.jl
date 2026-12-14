@@ -1,0 +1,17 @@
+[General]
+boreSize = "1337mm"
+facility = "My awesome institute"
+manufacturer = "Me, Myself and I"
+name = "TestBrokenDeviceMissingController"
+topology = "FFL"
+gradient = "42T/m"
+datasetStore = "./tmp/TestSimpleSimulatedScannerStore"
+
+[Devices]
+initializationOrder = [
+  "testDevice",
+]
+
+[Devices.testDevice]
+deviceType = "TestMissingControllerDevice"
+dependencies = []

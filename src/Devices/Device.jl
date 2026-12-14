@@ -1,4 +1,4 @@
-export Device, DeviceParams, deviceID, params, dependencies, dependency, hasDependency, init, _init, checkDependencies
+export Device, DeviceParams, deviceID, controller, params, dependencies, dependency, hasDependency, init, _init, checkDependencies
 
 """
 Abstract type for all devices
@@ -24,7 +24,7 @@ abstract type DeviceParams end
 Base.close(device::Device) = @warn "The device type `$(typeof(device))` has no `close` function defined."
 
 function validateDeviceStruct(device::Type{<:Device})
-  requiredFields = [:deviceID, :params, :optional, :present, :dependencies, :configFile]
+  requiredFields = [:deviceID, :params, :optional, :present, :dependencies, :configFile, :controller]
   missingFields = [x for x in requiredFields if !in(x, fieldnames(device))]
   if length(missingFields) > 0
     msg = "Device struct $(string(device)) is missing the required fields " * join(missingFields, ", ", " and ")
@@ -46,11 +46,21 @@ macro add_device_fields(paramType)
     dependencies::Dict{String,Union{Device,Missing}}
     #"Path of the config used to create the device (either Scanner.toml or Device.toml)"
     configFile::Union{String, Nothing} = nothing
+    #"Controller of the scanner the device belongs to; `nothing` for a device without scanner."
+    controller::Union{ScannerController, Nothing} = nothing
   end)
 end
 
 "Retrieve the ID of a device."
 deviceID(device::Device) = device.deviceID 
+
+"""
+    controller(device)
+
+Controller of the scanner that `device` belongs to, set before `init`; `nothing` for a device
+created without a scanner.
+"""
+controller(device::Device) = device.controller
 
 "Retrieve the parameters of a device."
 params(device::Device) = device.params

@@ -22,9 +22,7 @@
   function newDAQ(dependencies, controller)
     params = RedPitayaDAQParams(channels = Dict{String, MPIMeasurements.DAQChannelParams}(), ips = ["127.0.0.1"],
       connectTimeout = 1.0u"s", resetWaittime = 0.0u"s")
-    daq = RedPitayaDAQ(deviceID = "daq", params = params, dependencies = dependencies)
-    isnothing(controller) || attachController!(daq, controller)
-    return daq
+    return RedPitayaDAQ(deviceID = "daq", params = params, dependencies = dependencies, controller = controller)
   end
 
   @testset "the virtual controller restarts through the surveillance unit" begin
@@ -38,7 +36,7 @@
 
   @testset "no restart without a surveillance unit or without a controller" begin
     daq = newDAQ(Dict{String, Union{Device, Missing}}(), VirtualScannerController())
-    @test !MPIMeasurements.resetDAQ(daq.controller, daq)
+    @test !MPIMeasurements.resetDAQ(controller(daq), daq)
     elapsed = @elapsed @test_throws Exception MPIMeasurements._init(daq)
     @test elapsed < 2.0
 

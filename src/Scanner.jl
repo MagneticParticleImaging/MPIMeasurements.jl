@@ -119,9 +119,7 @@ function Device(deviceID::String, deviceParams::Dict{String, Any}; dependencies:
     end
 
     # Construct device
-    device = DeviceImpl(deviceID=deviceID, params=paramsInst, dependencies=dependencies_, configFile = configFile) # All other fields must have default values!
-    
-    isnothing(controller) || attachController!(device, controller)
+    device = DeviceImpl(deviceID=deviceID, params=paramsInst, dependencies=dependencies_, configFile = configFile, controller = controller) # All other fields must have default values!
 
     # Initialize device
     checkDependencies(device)

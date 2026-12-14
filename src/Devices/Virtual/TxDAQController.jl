@@ -77,11 +77,7 @@ Base.@kwdef mutable struct TxDAQController <: VirtualDevice
   controlResults::OrderedDict{String, Union{typeof(1.0im*u"V/T"), Dict{Float64,typeof(1.0im*u"V/T")}}} = OrderedDict{String, Union{typeof(1.0im*u"V/T"), Dict{Float64,typeof(1.0im*u"V/T")}}}()
   lastDCResults::Union{Vector{@NamedTuple{V::Vector{Float64}, B::Vector{Float64}}},Nothing} = nothing
   lastChannelIDs::Vector{String} = String[]
-  "Controller of the scanner, which runs the trigger window of each control step."
-  controller::Union{ScannerController, Nothing} = nothing
 end
-
-attachController!(txCont::TxDAQController, controller::ScannerController) = (txCont.controller = controller; nothing)
 
 function calibration(txCont::TxDAQController, channelID::AbstractString)
   if haskey(txCont.controlResults, channelID) && txCont.controlResults[channelID] isa typeof(1.0u"V/T")
@@ -390,7 +386,7 @@ Controls the transmit channels of `control` step by step until the field reaches
 of the scanner controller (`runSequence`), so the scanner must be armed (`withArmedScanner`).
 """
 function controlTx(txCont::TxDAQController, control::ControlSequence)
-  isnothing(txCont.controller) && error("The TxDAQController $(deviceID(txCont)) has no scanner controller to run its control steps; it must be a device of a scanner.")
+  isnothing(controller(txCont)) && error("The TxDAQController $(deviceID(txCont)) has no scanner controller to run its control steps; it must be a device of a scanner.")
   daq = dependency(txCont, AbstractDAQ)
 
   Ω = calcDesiredField(control)
@@ -423,7 +419,7 @@ function controlTx(txCont::TxDAQController, control::ControlSequence)
 
       buffer = AsyncBuffer(FrameSplitterBuffer(daq; ref = StorageBuffer[DriveFieldBuffer(1, zeros(ComplexF64, controlMatrixShape(control)..., 1, acqNumFrames(control.currSequence)), control)]), daq)
       @debug "Control measurement started"
-      runSequence(buffer, txCont.controller)
+      runSequence(buffer, controller(txCont))
       @debug "Control measurement finished"
 
       @debug "Evaluating control step"
