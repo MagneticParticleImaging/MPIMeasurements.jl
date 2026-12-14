@@ -20,6 +20,11 @@ using MPIMeasurements
 using Dates
 using Unitful
 
+# Every trajectory's single-coil check is evaluated while it is measured; a coil without field
+# (dead RedPitaya, amplifier, cable) stops the session. See CoilCheck.jl.
+include(joinpath(@__DIR__, "CoilCheck.jl"))
+const COIL_REFERENCE = Ref{Any}(nothing)   # first clean coil check of this session
+
 const TRIGGER_RATE_HZ = 100.0
 const BACKGROUND_S = 20.0
 const CHECK_HOLD_S = 1.0
@@ -110,13 +115,19 @@ function run_trajectory(scanner, name, entry, outdir)
     protocol.params.sequence = build_sequence(MPIMeasurements.name(scanner), currents, name, entry)
     init(protocol)
     println("\n[$name] $(length(labels)) frames, about $(round(length(labels) / TRIGGER_RATE_HZ / 60, digits = 1)) min")
+    coilCheck = CoilCheck.start(protocol, labels; reference = COIL_REFERENCE[])
     channel = execute(protocol, 3)
 
-    outcome, stopping = :failed, false
+    outcome, stopping, coilFailure = :failed, false, false
     try
         while true
             try
                 sleep(stopping ? 0.1 : 2.0)
+                if CoilCheck.update!(coilCheck) == :failed && !stopping
+                    println("\n  coil check failed (see above): stopping, saving what was recorded …")
+                    coilFailure = stopping = true
+                    put!(channel, StopEvent())
+                end
                 try
                     put!(channel, ProgressQueryEvent())
                 catch e
@@ -166,9 +177,11 @@ function run_trajectory(scanner, name, entry, outdir)
         println("\n  interrupted again; not saved")
         stopping = true
     finally
+        CoilCheck.stop!(coilCheck) == :failed && (coilFailure = true)
+        isnothing(CoilCheck.reference(coilCheck)) || (COIL_REFERENCE[] = CoilCheck.reference(coilCheck))
         cleanup(protocol)
     end
-    return stopping ? :stopped : outcome
+    return coilFailure ? :coil_check_failed : stopping ? :stopped : outcome
 end
 
 function main(args)

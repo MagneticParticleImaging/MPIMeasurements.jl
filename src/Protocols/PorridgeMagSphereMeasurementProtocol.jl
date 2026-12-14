@@ -1,4 +1,4 @@
-export PorridgeMagSphereMeasurementProtocol, PorridgeMagSphereMeasurementProtocolParams
+export PorridgeMagSphereMeasurementProtocol, PorridgeMagSphereMeasurementProtocolParams, addFrameObserver!, removeFrameObserver!
 
 #=
 PorridgeMagSphereMeasurementProtocol: the Porridge field measurement of
@@ -42,12 +42,13 @@ Storage
   layout in the .toml beside it), flushed after every batch, so a crash loses
   at most the last batch. FileStorageRequestEvent converts it into HDF5.
 
-Frame observer (optional)
-  `protocol.frameObserver = (frameIndex, frame) -> ...` is called on the protocol's
-  thread with every received frame right after it is stored, frameIndex being its
-  trigger edge (placeholders are not passed on). Meant for live displays, e.g.
-  example/LiveFieldViewer: it must return quickly and must not block. An observer
-  that throws is removed, the measurement goes on.
+Frame observers (optional)
+  `addFrameObserver!(protocol, (frameIndex, frame) -> ...)` registers a function that
+  is called on the protocol's thread with every received frame right after it is
+  stored, frameIndex being its trigger edge (placeholders are not passed on). Meant
+  for live displays and checks, e.g. example/LiveFieldViewer and example/CoilCheck.jl:
+  it must return quickly and must not block. An observer that throws is removed, the
+  measurement goes on. `removeFrameObserver!` takes one off again, also during a run.
 =#
 
 const MS_FRAME_MISSING = UInt32(1)     # placeholder for a lost frame
@@ -142,7 +143,9 @@ Base.@kwdef mutable struct PorridgeMagSphereMeasurementProtocol <: Protocol
   runStartTimeNs::UInt64 = UInt64(0)
   runStartGcTimeNs::UInt64 = UInt64(0)
 
-  frameObserver::Union{Function,Nothing} = nothing   # see "Frame observer" in the header
+  # see "Frame observers" in the header; replaced, never mutated, so the protocol's thread
+  # can walk it while another thread adds or removes one
+  frameObservers::Vector{Function} = Function[]
 end
 
 requiredDevices(::PorridgeMagSphereMeasurementProtocol) = [AbstractDAQ, MagSphereUDP, TemperatureSensor]
@@ -527,15 +530,23 @@ function storeMagSphereFrames!(protocol::PorridgeMagSphereMeasurementProtocol, c
   return taken
 end
 
-"Pass the frame just stored to `protocol.frameObserver`, see the header. Never lets it stop the run."
+"Register `observer(frameIndex, frame)`, see \"Frame observers\" in the header."
+addFrameObserver!(protocol::PorridgeMagSphereMeasurementProtocol, observer::Function) =
+  (protocol.frameObservers = Function[protocol.frameObservers; observer]; protocol)
+
+"Remove an observer added with addFrameObserver!; safe while the protocol runs."
+removeFrameObserver!(protocol::PorridgeMagSphereMeasurementProtocol, observer::Function) =
+  (protocol.frameObservers = filter(o -> o !== observer, protocol.frameObservers); protocol)
+
+"Pass the frame just stored to every frame observer, see the header. Never lets one stop the run."
 function notifyFrameObserver(protocol::PorridgeMagSphereMeasurementProtocol, frame::MagSphereUDPResult)
-  observer = protocol.frameObserver
-  isnothing(observer) && return
-  try
-    observer(protocol.currentFrameNum, frame)
-  catch e
-    protocol.frameObserver = nothing
-    @error "The frame observer failed and was removed; the measurement goes on" exception = (e, catch_backtrace())
+  for observer in protocol.frameObservers
+    try
+      observer(protocol.currentFrameNum, frame)
+    catch e
+      removeFrameObserver!(protocol, observer)
+      @error "A frame observer failed and was removed; the measurement goes on" exception = (e, catch_backtrace())
+    end
   end
   return
 end

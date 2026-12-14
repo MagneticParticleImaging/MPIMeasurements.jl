@@ -11,7 +11,7 @@ Settled frames
   Every coil configuration is held for `framesPerConfiguration` trigger edges; configuration k
   covers frames (k-1)·N+1 .. k·N. Right after a step the coils are still ramping, so only the end
   of a configuration shows the field the currents are meant to make. The feed hooks into the
-  protocol (protocol.frameObserver, called with the trigger index of every stored frame) and
+  protocol (a frame observer, called with the trigger index of every stored frame) and
   keeps the last received frame of each configuration that lies in its final `settledFrames`
   frames: normally frame k·N itself, an earlier one if that frame was lost, none if all of them
   were. That frame is sent as soon as the configuration is over, so the viewer updates once per
@@ -64,7 +64,7 @@ Feed() = Feed(nothing, nothing, nothing, true, 0, nothing)
           port, heartbeat_s = 1.0, thread = 2) -> Feed
 
 Send the settled frame of every coil configuration (see the header) to the viewer on
-127.0.0.1:`port`. Installs `protocol.frameObserver`; `stop!` removes it again. `status(i)`
+127.0.0.1:`port`. Adds a frame observer to the protocol; `stop!` removes it again. `status(i)`
 is called on the feed's thread for every datagram with the trigger index `i` of the frame
 sent (0 before the first one); its result is shown in the viewer's title, errors in it are
 caught. Call after `init(protocol)` and before `execute`.
@@ -76,8 +76,6 @@ function start(protocol::PorridgeMagSphereMeasurementProtocol; framesPerConfigur
   framesPerConfiguration >= 1 || throw(ArgumentError("framesPerConfiguration must be at least 1"))
   1 <= settledFrames <= framesPerConfiguration ||
     throw(ArgumentError("settledFrames must be between 1 and framesPerConfiguration"))
-  isnothing(protocol.frameObserver) ||
-    throw(ArgumentError("The protocol already has a frame observer (a live field feed still running?)"))
   checkThread(thread)
 
   cam = getDevice(protocol.scanner, MagSphereUDP)
@@ -85,7 +83,7 @@ function start(protocol::PorridgeMagSphereMeasurementProtocol; framesPerConfigur
   feed = Feed()
   feed.protocol = protocol
   feed.observer = settledFrameObserver(feed, Int(framesPerConfiguration), Int(settledFrames))
-  protocol.frameObserver = feed.observer
+  addFrameObserver!(protocol, feed.observer)
 
   current() = begin
     s = @atomic feed.settled
@@ -100,7 +98,7 @@ function start(protocol::PorridgeMagSphereMeasurementProtocol; framesPerConfigur
 end
 
 """
-Observer for `protocol.frameObserver`: publishes in `feed.settled` the last frame of each
+Frame observer: publishes in `feed.settled` the last frame of each
 configuration that lies in its final `settledFrames` frames, once the configuration is over.
 Runs on the protocol's thread, so it only keeps references, never copies or sends.
 """
@@ -160,10 +158,7 @@ end
 "Stop the feed, remove its observer from the protocol and wait up to 2 s for its task to end."
 function stop!(feed::Feed)
   @atomic feed.running = false
-  p = feed.protocol
-  if !isnothing(p) && p.frameObserver === feed.observer
-    p.frameObserver = nothing
-  end
+  isnothing(feed.protocol) || removeFrameObserver!(feed.protocol, feed.observer)
   isnothing(feed.task) || timedwait(() -> istaskdone(feed.task), 2.0)
   return feed
 end

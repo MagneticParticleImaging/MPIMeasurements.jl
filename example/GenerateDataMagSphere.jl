@@ -23,6 +23,13 @@ using Unitful
 # can be stopped cleanly and the partial data can still be saved.
 Base.exit_on_sigint(false)
 
+# Every single-coil check of the run (at the start, every ~33 min, at the end) is evaluated while
+# it is measured; a coil without field (dead RedPitaya, amplifier, cable) stops the run and the
+# data recorded so far are saved. Coils listed here (known to be off on purpose) never stop it.
+# See CoilCheck.jl.
+const COIL_CHECK_IGNORE = Int[]
+include(joinpath(@__DIR__, "CoilCheck.jl"))
+
 # Optional live view of the measured field in a MagneticFieldViewer (example/LiveFieldViewer):
 #   :off     nothing extra
 #   :feed    send the settled frame at the end of every coil configuration (once per HOLD_TIME_S)
@@ -406,6 +413,11 @@ protocol.params.sequence = build_coil_sequence_from_currents(
 )
 init(protocol)
 
+coilCheck = CoilCheck.start(protocol,
+                            CoilCheck.labelsFromCurrents(primaryCurrents, PRIMARY_SINGLE_COIL_MAX_CURRENT_A);
+                            ignoreCoils = COIL_CHECK_IGNORE)
+coilFailure = false
+
 liveFeed = nothing
 if LIVE_FIELD_VIEW != :off
     frameLabels = build_primary_frame_labels()
@@ -426,6 +438,13 @@ try
   while true
     try
       sleep(stopping ? 0.1 : 2.0)
+
+      if CoilCheck.update!(coilCheck) == :failed && !stopping
+          println("\nCoil check failed (see above): stopping the measurement, saving what was recorded...")
+          global stopping = true
+          global coilFailure = true
+          put!(biChannel, StopEvent())
+      end
 
       # A failed protocol closes the channel; its last event (the error) can still be taken.
       try
@@ -502,7 +521,8 @@ end
 
 # 4. Cleanup
 isnothing(liveFeed) || LiveFieldFeed.stop!(liveFeed)
+CoilCheck.stop!(coilCheck) == :failed && (coilFailure = true)
 cleanup(protocol)
 close(scanner)
 
-println("\nDone!")
+println(coilFailure ? "\nDone, but STOPPED BY THE COIL CHECK: the frames since the last passed check are not usable." : "\nDone!")
