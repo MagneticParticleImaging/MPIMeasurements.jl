@@ -102,7 +102,7 @@ end
 function _execute(protocol::MPIMeasurementProtocol)
   @debug "Measurement protocol started"
 
-  performMeasurement(protocol)
+  withPreparedScanner(() -> performMeasurement(protocol), protocol, protocol.params.sequence)
 
   waitForFinishAcknowledgement(protocol)
 

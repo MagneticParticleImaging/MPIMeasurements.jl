@@ -34,17 +34,60 @@ function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, refBuffers::Uni
   return measState
 end
 
+# Throws an `IllegalStateException` unless `scanner` can measure (at least `SC_SYSTEM_ON`)
+function checkMeasurable(scanner::MPIScanner)
+  s = state(scanner)
+  atLeast(s, SC_SYSTEM_ON) && return nothing
+  throw(IllegalStateException(s == SC_STANDBY ?
+    "The high power of the scanner is off; switch it on (`highPowerOn`) before the measurement." :
+    "The scanner is in the state $s; no measurement is possible."))
+end
+
+"""
+    withPreparedScanner(f, protocol, sequence)
+
+Configures the scanner of `protocol` for `sequence` and prepares it (`SC_PREPARED`: slow
+components such as a rotation run) around `f()`, then returns to `SC_SYSTEM_ON`
+(`unprepare`). The measurements of `f` ([`withArmedScanner`](@ref)) return to `SC_PREPARED`,
+so the slow components stay on between background and foreground measurement. A scanner that
+is in `SC_PREPARED` already stays there. Throws an `IllegalStateException` if the scanner
+cannot measure, e.g. because its high power is off. If `f` fails, its error is thrown and a
+failing `unprepare` is logged.
+"""
+function withPreparedScanner(f, protocol::Protocol, sequence::Sequence)
+  scanner_ = scanner(protocol)
+  checkMeasurable(scanner_)
+  configure(scanner_, sequence)
+  state(scanner_) == SC_PREPARED && return f()
+  prepare(scanner_)
+  completed = false
+  try
+    result = f()
+    completed = true
+    return result
+  finally
+    try
+      state(scanner_) == SC_PREPARED && unprepare(scanner_)
+    catch e
+      completed && rethrow()
+      @error "Could not unprepare the scanner after a failed measurement" exception = (e, catch_backtrace())
+    end
+  end
+end
+
 """
     withArmedScanner(f, protocol, sequence)
 
 Configures the scanner of `protocol` for `sequence` (the sequence of the user, with nominal
 field strengths), arms it, runs `f()` and disarms it afterwards into the state in which the
 measurement began. `disarm` ends a trigger window that still runs with a ramp; then
-`awaitWindowClosed` waits until its producer has cleaned up. If `f` fails, its error is thrown
-and a failing `disarm` is logged; otherwise a failing `disarm` throws.
+`awaitWindowClosed` waits until its producer has cleaned up. Throws an `IllegalStateException`
+if the scanner cannot measure, e.g. because its high power is off. If `f` fails, its error is
+thrown and a failing `disarm` is logged; otherwise a failing `disarm` throws.
 """
 function withArmedScanner(f, protocol::Protocol, sequence::Sequence)
   scanner_ = scanner(protocol)
+  checkMeasurable(scanner_)
   configure(scanner_, sequence)
   back = state(scanner_) == SC_PREPARED ? SC_PREPARED : SC_SYSTEM_ON
   arm(scanner_)

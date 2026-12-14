@@ -63,6 +63,12 @@
   (`awaitWindowClosed`).
 - a `RedPitayaDAQ` throws when a Red Pitaya reports lost data in a measurement; before, it
   logged a warning.
+- a measurement needs the high power of the scanner (`SC_SYSTEM_ON` or further):
+  `withArmedScanner` and the new `withPreparedScanner` throw an `IllegalStateException`
+  otherwise, which a protocol reports as `IllegaleStateEvent`. `MPIMeasurementProtocol`,
+  `MPSMeasurementProtocol`, `MechanicalMPIMeasurementProtocol` and `RobotMPIMeasurementProtocol`
+  prepare the scanner (`SC_PREPARED`) for the background and the foreground measurement, so slow
+  components stay on in between.
 - fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
 
 ### DAQ interface: trigger windows (breaking for DAQ implementations)

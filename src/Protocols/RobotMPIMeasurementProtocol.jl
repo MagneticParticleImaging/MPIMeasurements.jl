@@ -130,7 +130,7 @@ function _execute(protocol::RobotMPIMeasurementProtocol)
     throw(IllegalStateException("Robot not referenced! Cannot proceed!"))
   end
 
-  performMeasurement(protocol)
+  withPreparedScanner(() -> performMeasurement(protocol), protocol, protocol.params.sequence)
 
   waitForFinishAcknowledgement(protocol)
 

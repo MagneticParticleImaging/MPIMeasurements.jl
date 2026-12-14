@@ -155,7 +155,7 @@ end
 function _execute(protocol::MPSMeasurementProtocol)
   @debug "Measurement protocol started"
 
-  performMeasurement(protocol)
+  withPreparedScanner(() -> performMeasurement(protocol), protocol, protocol.sequence)
 
   waitForFinishAcknowledgement(protocol)
 

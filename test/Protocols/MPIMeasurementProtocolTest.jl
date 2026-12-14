@@ -79,6 +79,20 @@
     end
   end
 
+  @testset "High power off" begin
+    highPowerOff(simulatedScanner)
+    protocol = newProtocol()
+    withExecution(simulatedScanner, protocol) do user
+      event = nextEvent(user)
+      # A protocol reports an `IllegalStateException` as `IllegaleStateEvent`
+      @test event isa IllegaleStateEvent
+      @test occursin("high power of the scanner is off", event.message)
+      @test executionEnded(protocol)
+    end
+    @test state(simulatedScanner) == SC_STANDBY
+    highPowerOn(simulatedScanner)
+  end
+
   @testset "Cancel" begin
     protocol = newProtocol()
     withExecution(simulatedScanner, protocol) do user

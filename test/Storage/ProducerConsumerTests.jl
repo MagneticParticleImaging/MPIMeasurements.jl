@@ -61,3 +61,30 @@ end
   end
   close(simulatedScanner)
 end
+
+@testitem "withPreparedScanner" setup = [TestConfig, TestStubs, SimulatedScanner, SequenceFixtures] begin
+  using MPIMeasurements: IllegalStateException
+  protocol = ScannerProtocol(simulatedScanner)
+  sequence = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
+  daq = getDAQ(simulatedScanner)
+  MPIMeasurements.setup(daq, sequence)
+
+  # The measurements return to SC_PREPARED, the scanner to SC_SYSTEM_ON afterwards
+  states = withPreparedScanner(protocol, sequence) do
+    s = [state(simulatedScanner)]
+    withArmedScanner(() -> push!(s, state(simulatedScanner)), protocol, sequence)
+    push!(s, state(simulatedScanner))
+  end
+  @test states == [SC_PREPARED, SC_READY, SC_PREPARED]
+  @test state(simulatedScanner) == SC_SYSTEM_ON
+  @test_throws "failed" withPreparedScanner(() -> error("failed"), protocol, sequence)
+  @test state(simulatedScanner) == SC_SYSTEM_ON
+
+  # Without high power no measurement starts
+  highPowerOff(simulatedScanner)
+  @test_throws "high power of the scanner is off" withPreparedScanner(() -> error("not reached"), protocol, sequence)
+  @test_throws IllegalStateException withArmedScanner(() -> error("not reached"), protocol, sequence)
+  @test state(simulatedScanner) == SC_STANDBY
+  highPowerOn(simulatedScanner)
+  close(simulatedScanner)
+end

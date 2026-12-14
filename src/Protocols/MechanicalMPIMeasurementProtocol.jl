@@ -111,7 +111,7 @@ end
 function _execute(protocol::MechanicalMPIMeasurementProtocol)
   @debug "Mechanical measurement protocol started"
 
-  performMeasurement(protocol)
+  withPreparedScanner(() -> performMeasurement(protocol), protocol, protocol.params.sequence)
 
   waitForFinishAcknowledgement(protocol)
 
