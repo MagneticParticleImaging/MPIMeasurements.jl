@@ -16,6 +16,8 @@ Base.@kwdef mutable struct RedPitayaDAQParams <: DAQParams
   triggerMode::RedPitayaDAQServer.ClusterTriggerSetup = ALL_INTERNAL
   "Time to wait after a reset has been issued."
   resetWaittime::typeof(1.0u"s") = 45u"s"
+  "Time in which the connection to the Red Pitayas is retried, before a restart through the surveillance unit and after it. Red Pitayas that are still booting do not cause a restart."
+  connectTimeout::typeof(1.0u"s") = 60u"s"
   rampingMode::RampingMode = HOLD
   rampingFraction::Float32 = 1.0
   "Allow the RP sequence steps to be shortened to avoid wasted time with short ramp times and long steps. Each step is divided into an integer number of equally long steps, chosen such that a ramp wastes at most 0.1 s if possible."
@@ -130,25 +132,19 @@ function _init(daq::RedPitayaDAQ)
     end
   end
 
-  # Restart the DAQ if necessary
-  try
-    daq.rpc = RedPitayaCluster(daq.params.ips, triggerMode = daq.params.triggerMode)
-  catch e
-    if hasDependency(daq, SurveillanceUnit)
-      su = dependency(daq, SurveillanceUnit)
-      if hasResetDAQ(su)
-        @info "Connection to DAQ could not be established! Restart (wait $(daq.resetWaittime) seconds...)!"
-        resetDAQ(su)
-        sleep(daq.resetWaittime)
-        daq.rpc = RedPitayaCluster(daq.params.ips)
-      else
-        rethrow()
-      end
-    else
-      @error "Error with Red Pitaya occured and the DAQ does not have access to a surveillance "*
-             "unit for resetting it. Please check closely if this should be the case."
+  # Restart the Red Pitayas if they do not answer
+  daq.rpc = try
+    connectCluster(daq)
+  catch
+    su = hasDependency(daq, SurveillanceUnit) ? dependency(daq, SurveillanceUnit) : nothing
+    if isnothing(su) || !hasResetDAQ(su)
+      @error "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout), and the DAQ has no surveillance unit that can restart them."
       rethrow()
     end
+    @info "The Red Pitayas of the DAQ `$(deviceID(daq))` did not answer within $(daq.params.connectTimeout); they are restarted ($(daq.params.resetWaittime) waiting time)."
+    resetDAQ(su)
+    sleep(ustrip(u"s", daq.params.resetWaittime))
+    connectCluster(daq)
   end
 
   switchOffLeftoverTrigger!(daq)
@@ -162,6 +158,23 @@ function _init(daq::RedPitayaDAQ)
   end
 
   daq.present = true
+end
+
+# Connects to the Red Pitayas with the configured trigger mode; retries until `connectTimeout`
+# has passed and then throws the last error
+function connectCluster(daq::RedPitayaDAQ)
+  deadline = time() + ustrip(u"s", daq.params.connectTimeout)
+  waiting = false
+  while true
+    try
+      return RedPitayaCluster(daq.params.ips, triggerMode = daq.params.triggerMode)
+    catch e
+      time() >= deadline && rethrow()
+      waiting || @info "The Red Pitayas of the DAQ `$(deviceID(daq))` do not answer yet; retrying for up to $(daq.params.connectTimeout)." exception = e
+      waiting = true
+      sleep(1.0)
+    end
+  end
 end
 
 neededDependencies(::RedPitayaDAQ) = []
