@@ -14,7 +14,7 @@ SimulatedRobotParams(dict::Dict) = params_from_dict(SimulatedRobotParams, prepar
 Base.@kwdef mutable struct SimulatedRobot <: Robot
   @add_device_fields SimulatedRobotParams
 
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
   referenced::Bool = false
   position::Vector{typeof(1.0u"mm")} = [0,0,0]u"mm"
   connected::Bool = false

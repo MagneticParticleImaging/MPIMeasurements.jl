@@ -3,7 +3,11 @@ export teachNamedPosition, gotoPos, exportNamedPositions, namedPositions, namedP
 export ScannerCoords, RobotCoords, getPositionScannerCoords, scannerCoordAxes, scannerCoordOrigin, toRobotCoords, moveRobotOrigin, moveScannerOrigin
 export coordinateSystem
 
-@enum RobotState INIT DISABLED READY MOVING ERROR
+"""
+State of a robot: `RobotState.INIT`, `DISABLED`, `READY`, `MOVING` or `ERROR`; the type is
+`RobotState.T`. A state also compares equal to its name as a `Symbol` (`state(rob) == :READY`).
+"""
+@enumx RobotState INIT DISABLED READY MOVING ERROR
 
 abstract type Robot <: Device end
 
@@ -60,7 +64,7 @@ optionalDependencies(::Robot) = [AbstractCollisionModule, SerialPortPool]
 
 # can be overwritten, but does not have to be
 state(rob::Robot) = rob.state
-setstate!(rob::Robot, state::RobotState) = rob.state = state
+setstate!(rob::Robot, state::RobotState.T) = rob.state = state
 coordinateSystem(rob::Robot) = params(rob).coordinateSystem
 namedPositions(rob::Robot) = :namedPositions in fieldnames(typeof(params(rob))) ? params(rob).namedPositions : error("The parameter struct of the robot must have a field `namedPositions`.")
 namedPosition(rob::Robot, pos::AbstractString) = RobotCoords(params(rob).namedPositions[pos])
@@ -158,7 +162,7 @@ moveAbs(rob::Robot, pos::ScannerCoords, speed::Union{Vector{<:Unitful.Velocity},
 
 function moveAbs(rob::Robot, pos::RobotCoords, speed::Union{Vector{<:Unitful.Velocity},Nothing})
   length(pos) == dof(rob) || throw(RobotDOFError(rob, length(pos)))
-  state(rob) == READY || throw(RobotStateError(rob, READY))
+  state(rob) == RobotState.READY || throw(RobotStateError(rob, RobotState.READY))
   isReferenced(rob) || throw(RobotReferenceError(rob)) # TODO: maybe this does not have to be limited
   checkAxisRange(rob, pos) || throw(RobotAxisRangeError(rob, pos))
 
@@ -166,7 +170,7 @@ function moveAbs(rob::Robot, pos::RobotCoords, speed::Union{Vector{<:Unitful.Vel
     throw(RobotSafetyError(rob, pos))
   end
 
-  setstate!(rob, MOVING)
+  setstate!(rob, RobotState.MOVING)
   try
     @debug "Started absolute robot movement to [$(join([string(x) for x in pos], ", "))] with speed $(isnothing(speed) ? speed : "["*join([string(x) for x in speed], ", ")*"]")."
     if movementOrder(rob) == "default"
@@ -179,9 +183,9 @@ function moveAbs(rob::Robot, pos::RobotCoords, speed::Union{Vector{<:Unitful.Vel
         _moveAbs(rob, tmp_pos, speed)
       end
     end
-    setstate!(rob, READY)
+    setstate!(rob, RobotState.READY)
   catch exc
-    setstate!(rob, ERROR)
+    setstate!(rob, RobotState.ERROR)
     throw(RobotDeviceError(rob, exc))
   end
 end
@@ -210,7 +214,7 @@ moveRel(rob::Robot, dist::ScannerCoords, speed::Union{Vector{<:Unitful.Velocity}
 
 function moveRel(rob::Robot, dist::RobotCoords, speed::Union{Vector{<:Unitful.Velocity},Nothing})
   length(dist) == dof(rob) || throw(RobotDOFError(rob, length(dist)))
-  state(rob) == READY || throw(RobotStateError(rob, READY))
+  state(rob) == RobotState.READY || throw(RobotStateError(rob, RobotState.READY))
 
   if isReferenced(rob)
     pos = RobotCoords(getPosition(rob) + dist)
@@ -225,7 +229,7 @@ function moveRel(rob::Robot, dist::RobotCoords, speed::Union{Vector{<:Unitful.Ve
     @warn "Performing relative movement in unreferenced state, cannot validate coordinates! Please proceed carefully and perform only movements which are safe!"
   end
 
-  setstate!(rob, MOVING)
+  setstate!(rob, RobotState.MOVING)
 
   try
     if movementOrder(rob) == "default"
@@ -238,9 +242,9 @@ function moveRel(rob::Robot, dist::RobotCoords, speed::Union{Vector{<:Unitful.Ve
         _moveRel(rob, tmp_dist, speed)
       end
     end
-    setstate!(rob, READY)
+    setstate!(rob, RobotState.READY)
   catch exc
-    setstate!(rob, ERROR)
+    setstate!(rob, RobotState.ERROR)
     throw(RobotDeviceError(rob, exc))
   end
 end
@@ -248,66 +252,66 @@ end
 movePark(rob::Robot) = haskey(namedPositions(rob), "park") ? gotoPos(rob, "park") : moveAbs(rob, RobotCoords(zeros(dof(rob))*u"mm"))
 
 function enable(rob::Robot)
-  if state(rob) == READY
-    return READY
-  elseif state(rob) == DISABLED
+  if state(rob) == RobotState.READY
+    return RobotState.READY
+  elseif state(rob) == RobotState.DISABLED
     try
       _enable(rob)
-      setstate!(rob, READY)
+      setstate!(rob, RobotState.READY)
     catch exc
-      setstate!(rob, ERROR)
+      setstate!(rob, RobotState.ERROR)
       throw(RobotDeviceError(rob, exc))
     end
   else
-    throw(RobotStateError(rob, DISABLED))
+    throw(RobotStateError(rob, RobotState.DISABLED))
   end
 end
 
 function disable(rob::Robot)
-  if state(rob) == DISABLED
-    return DISABLED
-  elseif state(rob) == READY
+  if state(rob) == RobotState.DISABLED
+    return RobotState.DISABLED
+  elseif state(rob) == RobotState.READY
     try
       _disable(rob)
-      setstate!(rob, DISABLED)
+      setstate!(rob, RobotState.DISABLED)
     catch exc
-      setstate!(rob, ERROR)
+      setstate!(rob, RobotState.ERROR)
       throw(RobotDeviceError(rob, exc))
     end
   else
-    throw(RobotStateError(rob, READY))
+    throw(RobotStateError(rob, RobotState.READY))
   end
 end
 
 function Base.reset(rob::Robot)
   try
     _reset(rob)
-    setstate!(rob, INIT)
+    setstate!(rob, RobotState.INIT)
   catch exc
-    setstate!(rob, ERROR)
+    setstate!(rob, RobotState.ERROR)
     throw(RobotDeviceError(rob, exc))
   end
 end
 
 function setup(rob::Robot)
-  state(rob) == INIT || throw(RobotStateError(rob, INIT))
+  state(rob) == RobotState.INIT || throw(RobotStateError(rob, RobotState.INIT))
   try
     _setup(rob)
   catch exc
-    setstate!(rob, ERROR)
+    setstate!(rob, RobotState.ERROR)
     throw(RobotDeviceError(rob, exc))
   end
-  setstate!(rob, DISABLED)
+  setstate!(rob, RobotState.DISABLED)
 end
 
 function doReferenceDrive(rob::Robot)
-  state(rob) == READY || throw(RobotStateError(rob, READY))
+  state(rob) == RobotState.READY || throw(RobotStateError(rob, RobotState.READY))
   try
-    setstate!(rob, MOVING)
+    setstate!(rob, RobotState.MOVING)
     _doReferenceDrive(rob)
-    setstate!(rob, READY)
+    setstate!(rob, RobotState.READY)
   catch exc
-    setstate!(rob, ERROR)
+    setstate!(rob, RobotState.ERROR)
     throw(RobotDeviceError(rob, exc))
   end
 end
@@ -316,7 +320,7 @@ function getPosition(rob::Robot)
   try
     RobotCoords(_getPosition(rob))
   catch exc
-    setstate!(rob, ERROR) # maybe it is not necessary to make this an error
+    setstate!(rob, RobotState.ERROR) # maybe it is not necessary to make this an error
     throw(RobotDeviceError(rob, exc))
   end
 end
@@ -327,7 +331,7 @@ function isReferenced(rob::Robot)
   try
     _isReferenced(rob)::Bool
   catch exc
-    setstate!(rob, ERROR) # maybe it is not necessary to make this an error
+    setstate!(rob, RobotState.ERROR) # maybe it is not necessary to make this an error
     throw(RobotDeviceError(rob, exc))
   end
 end
@@ -342,15 +346,13 @@ function checkAxisRange(rob::Robot, coords::AbstractVector{<:Unitful.Length})
   return inRange
 end
 
-function RobotState(s::Symbol)
-  reverse_dict = Dict(value => key for (key, value) in Base.Enums.namemap(RobotState))
-  if s in keys(reverse_dict)
-    return RobotState(reverse_dict[s])
-  else
-    throw(ArgumentError(string("invalid value for Enum RobotState: $s")))
+function RobotState.T(s::Symbol)
+  for x in instances(RobotState.T)
+    Symbol(x) == s && return x
   end
+  throw(ArgumentError("invalid value for Enum RobotState: $s"))
 end
 
 
-Base.convert(t::Type{RobotState}, x::Union{Symbol,Int}) = t(x)
-Base.:(==)(x::RobotState, y::Union{Symbol,Int}) = try x == RobotState(y) catch _ return false end
+Base.convert(t::Type{RobotState.T}, x::Union{Symbol,Int}) = t(x)
+Base.:(==)(x::RobotState.T, y::Union{Symbol,Int}) = try x == RobotState.T(y) catch _ return false end

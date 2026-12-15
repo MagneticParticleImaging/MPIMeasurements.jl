@@ -4,7 +4,7 @@ abstract type RobotException <: Exception end
 
 struct RobotStateError <: RobotException
     robot::Robot
-    state::Union{RobotState,Nothing}
+    state::Union{RobotState.T,Nothing}
 end
 
 struct RobotAxisRangeError <: RobotException

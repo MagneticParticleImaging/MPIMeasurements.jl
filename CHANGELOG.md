@@ -4,7 +4,8 @@
 
 ### Scanner controller
 - every `MPIScanner` has a controller (`ScannerController`) that runs a state machine
-  (`ScannerState`, `SC_UNKNOWN` … `SC_FAULT`) and switches the devices of each transition. The
+  (`ScannerState.UNKNOWN` … `ScannerState.FAULT`, an EnumX enum with the type
+  `ScannerState.T`) and switches the devices of each transition. The
   scanner delegates `state`, `errorId`, `startup`, `highPowerOn`, `highPowerOff`,
   `configure(scanner, sequence)`, `isConfigured`, `activeConfig`, `prepare`, `unprepare`,
   `arm`, `disarm`, `startAcquisition`, `finishAcquisition`, `acknowledgeFault` and
@@ -13,7 +14,7 @@
   Without the section, the scanner uses a `VirtualScannerController`, which switches the
   surveillance unit, the amplifiers of the configured measurement (`MeasurementConfig`) and the
   software trigger of the DAQ itself. Its parameters are `highPowerOnAtStartup` (default
-  `true`: the scanner starts in `SC_SYSTEM_ON`) and `timeoutMargin` (in s, default 10).
+  `true`: the scanner starts in `ScannerState.SYSTEM_ON`) and `timeoutMargin` (in s, default 10).
 - `arm` disables the robots before it switches on the power, `disarm` enables them again;
   `disarm` switches off every device even if one fails and then throws the first error. The
   temperature control is off during a trigger window and stays off after an aborted one.
@@ -54,7 +55,7 @@
   nothing if the scanner is not armed. `configure(scanner, sequence)` does nothing if the same
   configuration is active. `arm` throws while a trigger window is open, `startAcquisition`
   while a robot is enabled. The scanner constructor throws if the controller does not reach
-  `SC_STANDBY`.
+  `ScannerState.STANDBY`.
 - the state of a controller has a counter (`stateSeq`) and every change goes to
   `stateChannel(scanner)`, which keeps the latest 64 changes.
 - a trigger window that ends with an error is ramped down before the trigger goes off (also
@@ -65,13 +66,19 @@
   (`awaitWindowClosed`).
 - a `RedPitayaDAQ` throws when a Red Pitaya reports lost data in a measurement; before, it
   logged a warning.
-- a measurement needs the high power of the scanner (`SC_SYSTEM_ON` or further):
+- a measurement needs the high power of the scanner (`ScannerState.SYSTEM_ON` or further):
   `withArmedScanner` and the new `withPreparedScanner` throw an `IllegalStateException`
   otherwise, which a protocol reports as `IllegaleStateEvent`. `MPIMeasurementProtocol`,
   `MPSMeasurementProtocol`, `MechanicalMPIMeasurementProtocol` and `RobotMPIMeasurementProtocol`
-  prepare the scanner (`SC_PREPARED`) for the background and the foreground measurement, so slow
+  prepare the scanner (`ScannerState.PREPARED`) for the background and the foreground measurement, so slow
   components stay on in between.
 - fixes: stopping an `MPIForceProtocol` no longer fails with an `UndefVarError`.
+
+### Robots
+- breaking: `RobotState` is an EnumX enum: the states are `RobotState.INIT`, `RobotState.READY`
+  etc. instead of `MPIMeasurements.INIT`, `MPIMeasurements.READY`, and the type is
+  `RobotState.T`. A state still compares equal to its name as a `Symbol`
+  (`state(robot) == :READY`); `RobotState.T(:READY)` converts a `Symbol`.
 
 ### DAQ interface: trigger windows (breaking for DAQ implementations)
 - a DAQ now implements the hooks of a trigger window: `enterAcquisitionMode`,

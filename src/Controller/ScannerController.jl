@@ -15,7 +15,7 @@ running. `state` is the state after the refusal.
 struct ScannerCommandError <: Exception
   command::Symbol
   result::Int
-  state::ScannerState
+  state::ScannerState.T
   message::String
 end
 Base.showerror(io::IO, e::ScannerCommandError) =
@@ -178,7 +178,7 @@ configure(c::ScannerController, cfg::MeasurementConfig) = _configure(c, cfg)
 """
     arm(controller)
 
-Disables the robots, then switches on the power and the configured amplifiers (`SC_READY`). If
+Disables the robots, then switches on the power and the configured amplifiers (`ScannerState.READY`). If
 that fails, the robots are enabled again. Throws an `IllegalStateException` while a trigger
 window is open.
 """
@@ -189,27 +189,27 @@ function arm(c::ScannerController)
     _arm(c)
   catch
     # A refused `arm` of an armed scanner keeps the robots disabled
-    atLeast(state(c), SC_READY) || _enableRobots(c)
+    atLeast(state(c), ScannerState.READY) || _enableRobots(c)
     rethrow()
   end
   return nothing
 end
 
 """
-    disarm(controller; target = SC_SYSTEM_ON)
+    disarm(controller; target = ScannerState.SYSTEM_ON)
 
 Ends a running trigger window with a ramp, switches off the amplifiers and the power and changes
-to `target` (`SC_SYSTEM_ON` or `SC_PREPARED`), then enables the robots. Every device is switched
+to `target` (`ScannerState.SYSTEM_ON` or `ScannerState.PREPARED`), then enables the robots. Every device is switched
 off even if another one fails; the first error is thrown afterwards. Does nothing but enable
-the robots if the scanner is not armed, and throws an `IllegalStateException` in `SC_UNKNOWN`,
+the robots if the scanner is not armed, and throws an `IllegalStateException` in `ScannerState.UNKNOWN`,
 where the shutdown cannot be confirmed.
 """
-function disarm(c::ScannerController; target::ScannerState = SC_SYSTEM_ON)
-  target in (SC_SYSTEM_ON, SC_PREPARED) || throw(ArgumentError("`disarm` changes to SC_SYSTEM_ON or SC_PREPARED, not to $target."))
+function disarm(c::ScannerController; target::ScannerState.T = ScannerState.SYSTEM_ON)
+  target in (ScannerState.SYSTEM_ON, ScannerState.PREPARED) || throw(ArgumentError("`disarm` changes to SYSTEM_ON or PREPARED, not to $target."))
   try
     s = state(c)
-    s == SC_UNKNOWN && throw(IllegalStateException("The state of the scanner is unknown; its shutdown cannot be confirmed."))
-    s in (SC_READY, SC_ACQUIRING) && _disarm(c; target)
+    s == ScannerState.UNKNOWN && throw(IllegalStateException("The state of the scanner is unknown; its shutdown cannot be confirmed."))
+    s in (ScannerState.READY, ScannerState.ACQUIRING) && _disarm(c; target)
   finally
     _enableRobots(c)
   end
@@ -219,14 +219,14 @@ end
 """
     startAcquisition(controller)
 
-Starts a trigger window in `SC_READY`: puts the DAQ into acquisition mode, switches off the
-temperature control and switches the trigger on (`SC_ACQUIRING`). Returns the `stateSeq` of
-`SC_ACQUIRING`. Throws an `IllegalStateException` if a robot is enabled. If switching on fails,
+Starts a trigger window in `ScannerState.READY`: puts the DAQ into acquisition mode, switches off the
+temperature control and switches the trigger on (`ScannerState.ACQUIRING`). Returns the `stateSeq` of
+`ScannerState.ACQUIRING`. Throws an `IllegalStateException` if a robot is enabled. If switching on fails,
 `finishAcquisition` with `aborted = true` leaves the trigger off.
 """
 function startAcquisition(c::ScannerController)
   s = state(c)
-  s == SC_READY || throw(ScannerCommandError(:startAcquisition, 1, s, "A trigger window starts only in SC_READY."))
+  s == ScannerState.READY || throw(ScannerCommandError(:startAcquisition, 1, s, "A trigger window starts only in READY."))
   _robotsDisabled(c) || throw(IllegalStateException("A robot is enabled; no trigger window starts while a robot can move."))
   daq = getDAQ(c)
   timeout = acquisitionTimeout(c)
@@ -244,7 +244,7 @@ end
 """
     finishAcquisition(controller; aborted = false)
 
-Ends a trigger window in any state: switches the trigger off (`SC_ACQUIRING` → `SC_READY`), with
+Ends a trigger window in any state: switches the trigger off (`ScannerState.ACQUIRING` → `ScannerState.READY`), with
 `aborted` after ramping down the running sequence, then puts the DAQ into configuration mode.
 After a regular window the temperature control is switched on again; after an aborted one it
 stays off.
@@ -311,7 +311,7 @@ function runSequence(f, c::ScannerController)
 end
 
 # Runs `f` and calls `interrupt` once the state of `c` changes after `seqStart` to a state other
-# than `SC_ACQUIRING`. Waits for a newer `stateSeq` instead of a change of state, so that a short
+# than `ScannerState.ACQUIRING`. Waits for a newer `stateSeq` instead of a change of state, so that a short
 # state in between cannot be missed.
 function watchAcquisition(f, c::ScannerController, seqStart::Integer, interrupt)
   done = Threads.Atomic{Bool}(false)
@@ -319,7 +319,7 @@ function watchAcquisition(f, c::ScannerController, seqStart::Integer, interrupt)
     while !done[]
       s = status(c)
       if s.seq > seqStart
-        if s.state != SC_ACQUIRING
+        if s.state != ScannerState.ACQUIRING
           try
             interrupt()
           catch e
@@ -397,7 +397,7 @@ function _enableRobots(c::ScannerController)
 end
 
 # Whether no robot of the scanner can move
-_robotsDisabled(c::ScannerController) = isnothing(scanner(c)) || all(robot -> state(robot) ∉ (READY, MOVING), getRobots(scanner(c)))
+_robotsDisabled(c::ScannerController) = isnothing(scanner(c)) || all(robot -> state(robot) ∉ (RobotState.READY, RobotState.MOVING), getRobots(scanner(c)))
 
 function _disableTemperatureControl(c::ScannerController)
   isnothing(scanner(c)) && return
@@ -434,7 +434,7 @@ activeConfig(scanner::MPIScanner) = activeConfig(scanner.controller)
 prepare(scanner::MPIScanner) = prepare(scanner.controller)
 unprepare(scanner::MPIScanner) = unprepare(scanner.controller)
 arm(scanner::MPIScanner) = arm(scanner.controller)
-disarm(scanner::MPIScanner; target::ScannerState = SC_SYSTEM_ON) = disarm(scanner.controller; target)
+disarm(scanner::MPIScanner; target::ScannerState.T = ScannerState.SYSTEM_ON) = disarm(scanner.controller; target)
 startAcquisition(scanner::MPIScanner) = startAcquisition(scanner.controller)
 finishAcquisition(scanner::MPIScanner; aborted::Bool = false) = finishAcquisition(scanner.controller; aborted)
 acknowledgeFault(scanner::MPIScanner) = acknowledgeFault(scanner.controller)
@@ -445,7 +445,7 @@ acknowledgeFault(scanner::MPIScanner) = acknowledgeFault(scanner.controller)
 Configures the controller of `scanner` for a measurement of `sequence` (the target sequence of
 the user, with nominal field strengths): selects the amplifiers that `arm` switches on. Does
 nothing if the same `MeasurementConfig` is active already; otherwise only allowed in
-`SC_SYSTEM_ON`.
+`ScannerState.SYSTEM_ON`.
 """
 function configure(scanner::MPIScanner, sequence::Sequence)
   validateSequence(scanner, sequence)
@@ -468,7 +468,7 @@ validateSequence(scanner::MPIScanner, sequence::Sequence) = nothing
 
 Waits until the scanner is in state `s`; throws if it is not after `timeout`.
 """
-function waitForState(scanner::MPIScanner, s::ScannerState; timeout::Period = Second(30))
+function waitForState(scanner::MPIScanner, s::ScannerState.T; timeout::Period = Second(30))
   seconds = Dates.value(convert(Millisecond, timeout)) / 1000
   timedwait(() -> state(scanner) == s, seconds; pollint = 0.05) == :ok && return nothing
   error("The scanner `$(name(scanner))` did not reach the state $s within $timeout; its state is $(state(scanner)).")

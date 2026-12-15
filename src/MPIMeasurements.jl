@@ -7,6 +7,7 @@ import Base.Iterators: flatten
 using ThreadPools
 using Sockets
 using DataStructures
+using EnumX
 using Dates
 using Unitful
 using TOML

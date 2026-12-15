@@ -58,7 +58,7 @@ Base.@kwdef mutable struct StepcraftRobot <: Robot
   @add_device_fields StepcraftRobotParams
 
   "Current state of the robot"
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
   "??? for communication with the robot"
   sd::Union{SerialDevice,Nothing} = nothing
   "State variable indicating reference status"

@@ -34,11 +34,11 @@ function SequenceMeasState(daq::AbstractDAQ, sequence::Sequence, refBuffers::Uni
   return measState
 end
 
-# Throws an `IllegalStateException` unless `scanner` can measure (at least `SC_SYSTEM_ON`)
+# Throws an `IllegalStateException` unless `scanner` can measure (at least `ScannerState.SYSTEM_ON`)
 function checkMeasurable(scanner::MPIScanner)
   s = state(scanner)
-  atLeast(s, SC_SYSTEM_ON) && return nothing
-  throw(IllegalStateException(s == SC_STANDBY ?
+  atLeast(s, ScannerState.SYSTEM_ON) && return nothing
+  throw(IllegalStateException(s == ScannerState.STANDBY ?
     "The high power of the scanner is off; switch it on (`highPowerOn`) before the measurement." :
     "The scanner is in the state $s; no measurement is possible."))
 end
@@ -46,11 +46,11 @@ end
 """
     withPreparedScanner(f, protocol, sequence)
 
-Configures the scanner of `protocol` for `sequence` and prepares it (`SC_PREPARED`: slow
-components such as a rotation run) around `f()`, then returns to `SC_SYSTEM_ON`
-(`unprepare`). The measurements of `f` ([`withArmedScanner`](@ref)) return to `SC_PREPARED`,
+Configures the scanner of `protocol` for `sequence` and prepares it (`ScannerState.PREPARED`: slow
+components such as a rotation run) around `f()`, then returns to `ScannerState.SYSTEM_ON`
+(`unprepare`). The measurements of `f` ([`withArmedScanner`](@ref)) return to `ScannerState.PREPARED`,
 so the slow components stay on between background and foreground measurement. A scanner that
-is in `SC_PREPARED` already stays there. Throws an `IllegalStateException` if the scanner
+is in `ScannerState.PREPARED` already stays there. Throws an `IllegalStateException` if the scanner
 cannot measure, e.g. because its high power is off. If `f` fails, its error is thrown and a
 failing `unprepare` is logged.
 """
@@ -58,7 +58,7 @@ function withPreparedScanner(f, protocol::Protocol, sequence::Sequence)
   scanner_ = scanner(protocol)
   checkMeasurable(scanner_)
   configure(scanner_, sequence)
-  state(scanner_) == SC_PREPARED && return f()
+  state(scanner_) == ScannerState.PREPARED && return f()
   prepare(scanner_)
   completed = false
   try
@@ -67,7 +67,7 @@ function withPreparedScanner(f, protocol::Protocol, sequence::Sequence)
     return result
   finally
     try
-      state(scanner_) == SC_PREPARED && unprepare(scanner_)
+      state(scanner_) == ScannerState.PREPARED && unprepare(scanner_)
     catch e
       completed && rethrow()
       @error "Could not unprepare the scanner after a failed measurement" exception = (e, catch_backtrace())
@@ -89,7 +89,7 @@ function withArmedScanner(f, protocol::Protocol, sequence::Sequence)
   scanner_ = scanner(protocol)
   checkMeasurable(scanner_)
   configure(scanner_, sequence)
-  back = state(scanner_) == SC_PREPARED ? SC_PREPARED : SC_SYSTEM_ON
+  back = state(scanner_) == ScannerState.PREPARED ? ScannerState.PREPARED : ScannerState.SYSTEM_ON
   arm(scanner_)
   completed = false
   try

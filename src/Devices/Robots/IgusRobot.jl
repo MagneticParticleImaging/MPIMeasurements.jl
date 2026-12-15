@@ -60,7 +60,7 @@ IgusRobotParams(dict::Dict) = params_from_dict(IgusRobotParams, prepareRobotDict
 Base.@kwdef mutable struct IgusRobot <: Robot
   @add_device_fields IgusRobotParams
 
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
   socket::Union{TCPSocket,Nothing} = nothing
 end
 

@@ -74,10 +74,10 @@
     disable(rob)
     @test state(rob) == :DISABLED
 
-    @test RobotState(:READY) == MPIMeasurements.READY
-    @test MPIMeasurements.READY == 2
-    @test !(MPIMeasurements.READY == :FOO)
-    @test_throws "invalid value for Enum RobotState: FOO" RobotState(:FOO)
+    @test RobotState.T(:READY) == RobotState.READY
+    @test RobotState.READY == 2
+    @test !(RobotState.READY == :FOO)
+    @test_throws "invalid value for Enum RobotState: FOO" RobotState.T(:FOO)
   end
 
   @testset "Moves and named positions" begin

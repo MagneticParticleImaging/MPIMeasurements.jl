@@ -1,44 +1,45 @@
-export ScannerState, SC_UNKNOWN, SC_BOOTING, SC_CONTROL_ONLY, SC_STANDBY, SC_SYSTEM_ON,
-  SC_PREPARED, SC_READY, SC_ACQUIRING, SC_FAULT, atLeast, ScannerController, ScannerStatus
+export ScannerState, atLeast, ScannerController, ScannerStatus
 
 """
-State of a scanner, as its controller reports it.
+State of a scanner, as its controller reports it. The states are `ScannerState.UNKNOWN` etc.,
+their type is `ScannerState.T`; the names and codes are those of the enum `ModuleState` of the
+PLC library `IMTE_PlcBase`.
 
-- `SC_UNKNOWN`: no connection, or not read yet
-- `SC_BOOTING`: low-power devices are being supplied; changes to `SC_STANDBY` by itself
-- `SC_CONTROL_ONLY`: the controller runs without autostart, devices are off
-- `SC_STANDBY`: low-power devices run
-- `SC_SYSTEM_ON`: cooling on, amplifiers powered and connected; the measurement is configured
-- `SC_PREPARED`: slow components run (e.g. rotation)
-- `SC_READY`: armed, amplifiers enabled; waits for `startAcquisition`
-- `SC_ACQUIRING`: trigger on, the DAQ sends and receives
-- `SC_FAULT`: interlock open; left only with `acknowledgeFault`
+- `UNKNOWN`: no connection, or not read yet
+- `BOOTING`: low-power devices are being supplied; changes to `STANDBY` by itself
+- `CONTROL_ONLY`: the controller runs without autostart, devices are off
+- `STANDBY`: low-power devices run
+- `SYSTEM_ON`: cooling on, amplifiers powered and connected; the measurement is configured
+- `PREPARED`: slow components run (e.g. rotation)
+- `READY`: armed, amplifiers enabled; waits for `startAcquisition`
+- `ACQUIRING`: trigger on, the DAQ sends and receives
+- `FAULT`: interlock open; left only with `acknowledgeFault`
 """
-@enum ScannerState::Int32 begin
-  SC_UNKNOWN = 0
-  SC_BOOTING = 1
-  SC_CONTROL_ONLY = 2
-  SC_STANDBY = 3
-  SC_SYSTEM_ON = 4
-  SC_PREPARED = 5
-  SC_READY = 6
-  SC_ACQUIRING = 7
-  SC_FAULT = 8
+@enumx ScannerState::Int32 begin
+  UNKNOWN = 0
+  BOOTING = 1
+  CONTROL_ONLY = 2
+  STANDBY = 3
+  SYSTEM_ON = 4
+  PREPARED = 5
+  READY = 6
+  ACQUIRING = 7
+  FAULT = 8
 end
 
 # States from which no measurement is possible have rank -1
 const SCANNER_STATE_RANK = Dict(
-  SC_UNKNOWN => -1, SC_BOOTING => -1, SC_FAULT => -1,
-  SC_CONTROL_ONLY => 0, SC_STANDBY => 1, SC_SYSTEM_ON => 2,
-  SC_PREPARED => 3, SC_READY => 4, SC_ACQUIRING => 5)
+  ScannerState.UNKNOWN => -1, ScannerState.BOOTING => -1, ScannerState.FAULT => -1,
+  ScannerState.CONTROL_ONLY => 0, ScannerState.STANDBY => 1, ScannerState.SYSTEM_ON => 2,
+  ScannerState.PREPARED => 3, ScannerState.READY => 4, ScannerState.ACQUIRING => 5)
 
 """
-    atLeast(s::ScannerState, target::ScannerState)
+    atLeast(s::ScannerState.T, target::ScannerState.T)
 
-Whether `s` is `target` or a state further along the way to `SC_ACQUIRING`. `SC_UNKNOWN`,
-`SC_BOOTING` and `SC_FAULT` are below every other state.
+Whether `s` is `target` or a state further along the way to `ScannerState.ACQUIRING`. `ScannerState.UNKNOWN`,
+`ScannerState.BOOTING` and `ScannerState.FAULT` are below every other state.
 """
-atLeast(s::ScannerState, target::ScannerState) = SCANNER_STATE_RANK[s] >= SCANNER_STATE_RANK[target]
+atLeast(s::ScannerState.T, target::ScannerState.T) = SCANNER_STATE_RANK[s] >= SCANNER_STATE_RANK[target]
 
 """
     ScannerStatus(state, seq, errorId)
@@ -48,7 +49,7 @@ reason of the last shutdown without a command (`errorId`, `0` for none; the code
 controller).
 """
 struct ScannerStatus
-  state::ScannerState
+  state::ScannerState.T
   seq::Int
   errorId::Int
 end
@@ -57,7 +58,7 @@ end
 # slow device commands.
 mutable struct TriggerWindow
   @atomic open::Bool
-  # The last `finishAcquisition` ended the acquisition (`SC_ACQUIRING` → `SC_READY`)
+  # The last `finishAcquisition` ended the acquisition (`ScannerState.ACQUIRING` → `ScannerState.READY`)
   @atomic finished::Bool
 end
 TriggerWindow() = TriggerWindow(false, false)

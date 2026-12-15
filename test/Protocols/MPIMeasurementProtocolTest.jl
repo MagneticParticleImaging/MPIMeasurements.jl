@@ -89,7 +89,7 @@
       @test occursin("high power of the scanner is off", event.message)
       @test executionEnded(protocol)
     end
-    @test state(simulatedScanner) == SC_STANDBY
+    @test state(simulatedScanner) == ScannerState.STANDBY
     highPowerOn(simulatedScanner)
   end
 

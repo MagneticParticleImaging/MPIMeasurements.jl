@@ -1,11 +1,11 @@
 @testitem "Controller: states" begin
-  @test atLeast(SC_READY, SC_SYSTEM_ON)
-  @test atLeast(SC_SYSTEM_ON, SC_SYSTEM_ON)
-  @test !atLeast(SC_STANDBY, SC_SYSTEM_ON)
-  for s in (SC_UNKNOWN, SC_BOOTING, SC_FAULT)
-    @test !atLeast(s, SC_CONTROL_ONLY)
+  @test atLeast(ScannerState.READY, ScannerState.SYSTEM_ON)
+  @test atLeast(ScannerState.SYSTEM_ON, ScannerState.SYSTEM_ON)
+  @test !atLeast(ScannerState.STANDBY, ScannerState.SYSTEM_ON)
+  for s in (ScannerState.UNKNOWN, ScannerState.BOOTING, ScannerState.FAULT)
+    @test !atLeast(s, ScannerState.CONTROL_ONLY)
   end
-  @test Int(SC_ACQUIRING) == 7
+  @test Int(ScannerState.ACQUIRING) == 7
 end
 
 @testitem "Controller: configuration" begin
@@ -16,19 +16,19 @@ end
   c = createController(Dict{String, Any}())
   @test c isa VirtualScannerController
   @test MPIMeasurements.timeoutMargin(c) == 10.0u"s"
-  @test state(c) == SC_UNKNOWN
+  @test state(c) == ScannerState.UNKNOWN
   startup(c)
-  @test state(c) == SC_SYSTEM_ON
+  @test state(c) == ScannerState.SYSTEM_ON
 
   c = createController(Dict{String, Any}("Controller" => Dict{String, Any}(
     "type" => "VirtualScannerController", "highPowerOnAtStartup" => false, "timeoutMargin" => 3)))
   @test MPIMeasurements.timeoutMargin(c) == 3.0u"s"
   startup(c)
-  @test state(c) == SC_STANDBY
+  @test state(c) == ScannerState.STANDBY
   startup(c)
-  @test state(c) == SC_STANDBY
+  @test state(c) == ScannerState.STANDBY
   highPowerOn(c)
-  @test state(c) == SC_SYSTEM_ON
+  @test state(c) == ScannerState.SYSTEM_ON
 
   section(p...) = Dict{String, Any}("Controller" => Dict{String, Any}(p...))
   @test_throws "controller type `NoSuchController` is unknown" createController(section("type" => "NoSuchController"))
@@ -43,7 +43,7 @@ end
   c = scanner.controller
   @test c isa VirtualScannerController
   @test MPIMeasurements.scanner(c) === scanner
-  @test state(scanner) == SC_SYSTEM_ON
+  @test state(scanner) == ScannerState.SYSTEM_ON
   @test errorId(scanner) == 0
 
   # The deadline of a window is its duration plus the margin
@@ -107,17 +107,17 @@ end
   @testset "Measurement" begin
     configure(c, MeasurementConfig([amp]))
     arm(scanner)
-    @test state(scanner) == SC_READY
+    @test state(scanner) == ScannerState.READY
     @test su.acPowerEnabled
     @test amp.state
-    @test state(robot) == MPIMeasurements.DISABLED
+    @test state(robot) == RobotState.DISABLED
 
     startAcquisition(scanner)
-    @test state(scanner) == SC_ACQUIRING
+    @test state(scanner) == ScannerState.ACQUIRING
     @test !tempControl.controlEnabled
     @test currentSample(daq) >= 0
     finishAcquisition(scanner)
-    @test state(scanner) == SC_READY
+    @test state(scanner) == ScannerState.READY
     @test tempControl.controlEnabled
     @test_throws SequenceNotRunningError currentSample(daq)
 
@@ -128,17 +128,17 @@ end
     @test_throws SequenceNotRunningError currentSample(daq)
 
     disarm(scanner)
-    @test state(scanner) == SC_SYSTEM_ON
+    @test state(scanner) == ScannerState.SYSTEM_ON
     @test !su.acPowerEnabled
     @test !amp.state
-    @test state(robot) == MPIMeasurements.READY
+    @test state(robot) == RobotState.READY
   end
 
   @testset "Disarm in a window switches the trigger off" begin
     arm(scanner)
     startAcquisition(scanner)
     disarm(scanner)
-    @test state(scanner) == SC_SYSTEM_ON
+    @test state(scanner) == ScannerState.SYSTEM_ON
     @test !amp.state
     finishAcquisition(scanner)
     @test_throws SequenceNotRunningError currentSample(daq)
@@ -150,11 +150,11 @@ end
     configure(c, MeasurementConfig([amp, failing]))
     @test_throws Exception arm(scanner)
     # Everything that was switched on is switched off again, the robots are enabled again
-    @test state(scanner) == SC_SYSTEM_ON
+    @test state(scanner) == ScannerState.SYSTEM_ON
     @test failing.turnOffCalls == 1
     @test !amp.state
     @test !su.acPowerEnabled
-    @test state(robot) == MPIMeasurements.READY
+    @test state(robot) == RobotState.READY
     delete!(scanner.devices, "failingAmp")
   end
 
@@ -162,13 +162,13 @@ end
     configure(c, MeasurementConfig([amp]))
     arm(scanner)
     highPowerOff(scanner)
-    @test state(scanner) == SC_STANDBY
+    @test state(scanner) == ScannerState.STANDBY
     @test !isConfigured(scanner)
     @test !amp.state
-    @test state(robot) == MPIMeasurements.READY
+    @test state(robot) == RobotState.READY
     highPowerOn(scanner)
-    waitForState(scanner, SC_SYSTEM_ON)
-    @test_throws "did not reach the state SC_READY" waitForState(scanner, SC_READY; timeout = Millisecond(100))
+    waitForState(scanner, ScannerState.SYSTEM_ON)
+    @test_throws "did not reach the state READY" waitForState(scanner, ScannerState.READY; timeout = Millisecond(100))
   end
 
   close(scanner)
@@ -192,7 +192,7 @@ end
   empty!(daq.calls)
   @test_throws "failed in the window" runSequence(() -> error("failed in the window"), scanner)
   @test daq.calls == [:enterAcquisitionMode, :softwareTriggerOn, :rampDown, :softwareTriggerOff, :enterConfigurationMode]
-  @test state(scanner) == SC_READY
+  @test state(scanner) == ScannerState.READY
 
   # So does a `disarm` in a window
   startAcquisition(scanner)
@@ -210,7 +210,7 @@ end
   # The shutdown cannot be confirmed in an unknown state
   @test_throws IllegalStateException disarm(c)
   startup(c)
-  @test state(c) == SC_STANDBY
+  @test state(c) == ScannerState.STANDBY
 
   refused(f, result) = try
     f()
@@ -227,7 +227,7 @@ end
   @test refused(() -> acknowledgeFault(c), 1)
   @test refused(() -> startAcquisition(c), 1)
   @test !isConfigured(c)
-  @test state(c) == SC_STANDBY
+  @test state(c) == ScannerState.STANDBY
   @test stateSeq(c) == seq
 
   highPowerOn(c)
@@ -235,29 +235,29 @@ end
   # Not configured
   @test refused(() -> arm(c), 9)
   @test refused(() -> prepare(c), 9)
-  @test state(c) == SC_SYSTEM_ON
+  @test state(c) == ScannerState.SYSTEM_ON
   # Nothing to do when not armed
   disarm(c)
-  @test state(c) == SC_SYSTEM_ON
-  @test_throws ArgumentError disarm(c; target = SC_STANDBY)
+  @test state(c) == ScannerState.SYSTEM_ON
+  @test_throws ArgumentError disarm(c; target = ScannerState.STANDBY)
 
   configure(c, MeasurementConfig(Amplifier[]))
   prepare(c)
   arm(c)
-  @test state(c) == SC_READY
+  @test state(c) == ScannerState.READY
   @test refused(() -> arm(c), 1)
   @test refused(() -> configure(c, MeasurementConfig(Amplifier[])), 1)
-  disarm(c; target = SC_PREPARED)
-  @test state(c) == SC_PREPARED
+  disarm(c; target = ScannerState.PREPARED)
+  @test state(c) == ScannerState.PREPARED
   unprepare(c)
-  @test state(c) == SC_SYSTEM_ON
+  @test state(c) == ScannerState.SYSTEM_ON
 end
 
 @testitem "Controller: state channel" begin
   c = VirtualScannerController()
   channel = stateChannel(c)
   startup(c)
-  @test [take!(channel).state for _ in 1:3] == [SC_BOOTING, SC_STANDBY, SC_SYSTEM_ON]
+  @test [take!(channel).state for _ in 1:3] == [ScannerState.BOOTING, ScannerState.STANDBY, ScannerState.SYSTEM_ON]
   @test !isready(channel)
   @test stateSeq(c) == 3
 
@@ -280,7 +280,7 @@ end
   sequence = sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml"))
   configure(scanner, sequence)
   prepare(scanner)
-  # The same configuration needs no new `configure`, another one is refused outside of SC_SYSTEM_ON
+  # The same configuration needs no new `configure`, another one is refused outside of ScannerState.SYSTEM_ON
   configure(scanner, sequence)
   amp = getDevice(scanner, "simulated_amplifier")
   @test_throws ScannerCommandError configure(scanner.controller, MeasurementConfig([amp]))
@@ -297,14 +297,14 @@ end
   doReferenceDrive(robot)
   configure(scanner, sequenceFromTOML(sequenceFixture("SimulatedScannerSequence.toml")))
   arm(scanner)
-  @test state(robot) == MPIMeasurements.DISABLED
+  @test state(robot) == RobotState.DISABLED
   # No trigger window while a robot can move
   enable(robot)
   @test_throws IllegalStateException startAcquisition(scanner)
-  @test state(scanner) == SC_READY
+  @test state(scanner) == ScannerState.READY
   disable(robot)
   disarm(scanner)
-  @test state(robot) == MPIMeasurements.READY
+  @test state(robot) == RobotState.READY
   close(scanner)
 end
 
@@ -327,7 +327,7 @@ end
     arm(scanner)
     empty!(daq.calls)
     @test_throws AcquisitionAbortedException runSequence(() -> sleep(2), scanner)
-    @test state(scanner) == SC_SYSTEM_ON
+    @test state(scanner) == ScannerState.SYSTEM_ON
     @test errorId(scanner) == MPIMeasurements.ERROR_ACQUISITION_TIMEOUT
     @test findfirst(==(:rampDown), daq.calls) < findfirst(==(:softwareTriggerOff), daq.calls)
     @test :interruptProducer in daq.calls
@@ -337,9 +337,9 @@ end
     arm(scanner)
     @test errorId(scanner) == 0
     @test runSequence(() -> 42, scanner) == 42
-    @test state(scanner) == SC_READY
+    @test state(scanner) == ScannerState.READY
     sleep(1)
-    @test state(scanner) == SC_READY
+    @test state(scanner) == ScannerState.READY
     disarm(scanner)
   end
 
@@ -348,7 +348,7 @@ end
     arm(scanner)
     channel = Channel{MPIMeasurements.channelType(daq)}(32)
     producer = Threads.@spawn runSequence(channel, scanner)
-    @test timedwait(() -> state(scanner) == SC_ACQUIRING, 5.0) == :ok
+    @test timedwait(() -> state(scanner) == ScannerState.ACQUIRING, 5.0) == :ok
     # No new `arm` while the window is open
     @test_throws IllegalStateException arm(scanner)
     empty!(daq.calls)
@@ -359,7 +359,7 @@ end
     @test producer.exception.errorId == 0
     # The producer may still record its `readData`
     @test filter(in((:rampDown, :softwareTriggerOff, :interruptProducer)), daq.calls) == [:rampDown, :softwareTriggerOff, :interruptProducer]
-    @test state(scanner) == SC_SYSTEM_ON
+    @test state(scanner) == ScannerState.SYSTEM_ON
     daq.blockProducer = false
   end
 

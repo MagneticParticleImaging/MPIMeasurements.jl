@@ -16,10 +16,10 @@
     @test_throws "failing_amplifier failed to turn on" withArmedScanner(() -> error("not reached"), protocol, sequence)
     @test getACStatus(su) == false
     @test tempControl.controlEnabled
-    @test state(robot) == MPIMeasurements.READY
+    @test state(robot) == RobotState.READY
     @test state(workingAmp) == false
     @test failingAmp.turnOffCalls == 1
-    @test state(scanner_) == SC_SYSTEM_ON
+    @test state(scanner_) == ScannerState.SYSTEM_ON
 
     close(scanner_)
   end
@@ -42,8 +42,8 @@ end
     @test Base.n_avail(channel) == 6
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     @test getACStatus(su) == false
-    @test state(robot) == MPIMeasurements.READY
-    @test state(simulatedScanner) == SC_SYSTEM_ON
+    @test state(robot) == RobotState.READY
+    @test state(simulatedScanner) == ScannerState.SYSTEM_ON
 
     # The window ends and the devices are switched back if producing fails
     closedChannel = Channel{MPIMeasurements.channelType(daq)}(1)
@@ -51,7 +51,7 @@ end
     @test_throws InvalidStateException withArmedScanner(() -> runSequence(closedChannel, simulatedScanner), protocol, sequence)
     @test_throws MPIMeasurements.SequenceNotRunningError MPIMeasurements.currentSample(daq)
     @test getACStatus(su) == false
-    @test state(robot) == MPIMeasurements.READY
+    @test state(robot) == RobotState.READY
 
     # A failing buffer ends the window instead of blocking the producer
     struct FailingBuffer <: MPIMeasurements.SinkBuffer end
@@ -69,22 +69,22 @@ end
   daq = getDAQ(simulatedScanner)
   MPIMeasurements.setup(daq, sequence)
 
-  # The measurements return to SC_PREPARED, the scanner to SC_SYSTEM_ON afterwards
+  # The measurements return to ScannerState.PREPARED, the scanner to ScannerState.SYSTEM_ON afterwards
   states = withPreparedScanner(protocol, sequence) do
     s = [state(simulatedScanner)]
     withArmedScanner(() -> push!(s, state(simulatedScanner)), protocol, sequence)
     push!(s, state(simulatedScanner))
   end
-  @test states == [SC_PREPARED, SC_READY, SC_PREPARED]
-  @test state(simulatedScanner) == SC_SYSTEM_ON
+  @test states == [ScannerState.PREPARED, ScannerState.READY, ScannerState.PREPARED]
+  @test state(simulatedScanner) == ScannerState.SYSTEM_ON
   @test_throws "failed" withPreparedScanner(() -> error("failed"), protocol, sequence)
-  @test state(simulatedScanner) == SC_SYSTEM_ON
+  @test state(simulatedScanner) == ScannerState.SYSTEM_ON
 
   # Without high power no measurement starts
   highPowerOff(simulatedScanner)
   @test_throws "high power of the scanner is off" withPreparedScanner(() -> error("not reached"), protocol, sequence)
   @test_throws IllegalStateException withArmedScanner(() -> error("not reached"), protocol, sequence)
-  @test state(simulatedScanner) == SC_STANDBY
+  @test state(simulatedScanner) == ScannerState.STANDBY
   highPowerOn(simulatedScanner)
   close(simulatedScanner)
 end

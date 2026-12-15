@@ -91,7 +91,7 @@ Base.@kwdef mutable struct IselRobot <: Robot
   @add_device_fields IselRobotParams
 
   "Current state of the robot"
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
   "SerialDevice for communication with the robot"
   sd::Union{SerialDevice,Nothing} = nothing
   "State variable indicating reference status"
@@ -202,7 +202,7 @@ function _doReferenceDrive(rob::IselRobot)
 end
 
 function _isReferenced(robot::IselRobot)
-  return _isReferenced(robot, controllerVersion(robot)) && (robot.state != MPIMeasurements.ERROR)
+  return _isReferenced(robot, controllerVersion(robot)) && (robot.state != RobotState.ERROR)
   # TODO: find out if there is way to correctly identify the reference status
 
   #   currPos = getPosition(robot)

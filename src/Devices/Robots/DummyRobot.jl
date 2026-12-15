@@ -11,7 +11,7 @@ DummyRobotParams(dict::Dict) = params_from_dict(DummyRobotParams, prepareRobotDi
 Base.@kwdef mutable struct DummyRobot <: Robot
   @add_device_fields DummyRobotParams
   
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
   referenced::Bool = false
 end
 

@@ -12,7 +12,7 @@ BrukerRobotParams(dict::Dict) = params_from_dict(BrukerRobotParams, dict)
 
 Base.@kwdef mutable struct BrukerRobot <: Robot
   @add_device_fields BrukerRobotParams
-  state::RobotState = INIT
+  state::RobotState.T = RobotState.INIT
 end
 
 """ `BrukerCommand(command::String)` """
