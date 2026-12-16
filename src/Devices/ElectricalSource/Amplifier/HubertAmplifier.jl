@@ -169,9 +169,13 @@ function _hubertSerial(amp::HubertAmplifier, input::Array{UInt8}, ack::Array{UIn
 	return nothing
 end
 
+# Error codes the amplifier sends instead of the acknowledgement (operating manual A1110 E series)
+const HUBERT_ERROR_CODES = Dict(0xFC => "command not allowed", 0xFD => "incomplete request", 0xFE => "unknown command")
+
 function _checkHubertAck(deviceID::AbstractString, input, ack, answer)
 	if answer != ack
-		error("Hubert amplifier `$deviceID`: serial communication error for command $(repr(input)). Expected the acknowledgement $(repr(ack)), received $(repr(answer)).")
+		meaning = length(answer) == 1 && haskey(HUBERT_ERROR_CODES, only(answer)) ? " ($(HUBERT_ERROR_CODES[only(answer)]))" : ""
+		error("Hubert amplifier `$deviceID`: serial communication error for command $(repr(input)). Expected the acknowledgement $(repr(ack)), received $(repr(answer))$meaning.")
 	end
 	@debug "Hubert acknowledged: '$(answer)' set."
 	return nothing

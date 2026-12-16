@@ -36,7 +36,8 @@
 
     @testset "acknowledgement" begin
       @test isnothing(H._checkHubertAck("amp", UInt8[0x03, 0x35, 0x01], UInt8[0x01], UInt8[0x01]))
-      @test_throws "Expected the acknowledgement UInt8[0x01], received UInt8[0x00]" H._checkHubertAck("amp", UInt8[0x03, 0x35, 0x01], UInt8[0x01], UInt8[0x00])
+      @test_throws "Expected the acknowledgement UInt8[0x01], received UInt8[0x00]." H._checkHubertAck("amp", UInt8[0x03, 0x35, 0x01], UInt8[0x01], UInt8[0x00])
+      @test_throws "received UInt8[0xfc] (command not allowed)" H._checkHubertAck("amp", UInt8[0x02, 0x05], UInt8[0x05], UInt8[0xfc])
     end
 
     @testset "ID command" begin

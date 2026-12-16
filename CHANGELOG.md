@@ -208,6 +208,7 @@
 - `hubertStatus` returns the decoded status of the amplifier (ready, overload, overtemperature, interlock, power supply level of the A1110E, output on)
 - errors instead of silently continuing when the amplifier does not acknowledge a command, does not report its model, reports an invalid power supply level or when an ID longer than 128 bytes is set
 - the model detected during `init` is used instead of querying it for every command
+- the error for a missing acknowledgement names the error code of the amplifier (`0xFC` command not allowed, e.g. a power supply change while the output is on; `0xFD` incomplete request; `0xFE` unknown command)
 
 ### Updated REPL Modes
 - to remove the overlap with Julias built-in ALT+M (and the corresponding warning on every load) the Device REPL mode shortcut has been changed to ALT+2
